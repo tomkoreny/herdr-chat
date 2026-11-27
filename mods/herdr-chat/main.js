@@ -1,8 +1,9 @@
 import { View, div, image } from "gpui-kit";
 import { set_theme, v_flex, h_flex } from "gpui-base";
-import { panes, focused, props, hc, theme, shared, checking } from "herdr";
+import { panes, focused, props, hc, theme, shared, checking, layout, window as appWindow } from "herdr";
 import { switchTo, showView, preferredView, sessionOf, chatKey } from "./common.js";
-import { target, inputBox, interruptAgent } from "./terminal.js";
+import { target, inputBox, interruptAgent, tellSeen } from "./terminal.js";
+import { SeenTurns, chatOnScreen } from "./model/seen.js";
 import { keyRows, splitCode, splitPictures, withCopyRows, stepRows, stepText, withoutRetracted } from "./model/transcript.js";
 import { hash } from "./model/hash.js";
 import { pictureFor, picturesChanged } from "./images.js";
@@ -50,6 +51,7 @@ export default class HerdrChat extends View {
     this.composer = new Composer(this, cx);
     this.width = 900; this.height = 800; this.zoom = 1; this.rootPx = 0; this.rootHeightPx = 0; this.hudFolded = false;
     this.visit = shared("herdr-chat.visit");
+    this.seen = new SeenTurns();
     // `herdr-app check` (the Nix build runs it) loads the mod for real: no reads, timers or theme changes then.
     if (checking()) return;
     this.refresh(cx);
@@ -65,6 +67,7 @@ export default class HerdrChat extends View {
       this.card.notice(cx, t, this.reader.session.status?.ask);
       if (t) this.card.showPreview(cx, t);
       this.noticeVisit();
+      this.noticeSeen(t);
       const cue = this.reader.readCue();
       if (cue !== this.shownCue) { this.shownCue = cue; cx.notify(); }
       if (picturesChanged() !== this.picturesSeen) { this.picturesSeen = picturesChanged(); cx.notify(); }
@@ -115,6 +118,14 @@ export default class HerdrChat extends View {
     if (visit === this.visit) return;
     this.visit = visit;
     this.list.revisit();
+  }
+
+  noticeSeen(t) {
+    // While the chat shows an agent in the active window, tells the core a person saw its turn, as the app does for a terminal on screen: a "done" agent
+    // becomes "idle" in the chat too, where its terminal is hidden and the app counts nobody as looking.
+    const turn = this.seen.turnToTell(t && appWindow().active && chatOnScreen(layout()) ? t : null);
+    if (turn == null) return;
+    tellSeen(t, turn).then(r => { if (r.code !== 0) this.seen.failed(); }, () => this.seen.failed());
   }
 
 

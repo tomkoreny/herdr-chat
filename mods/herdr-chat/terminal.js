@@ -27,7 +27,7 @@ function agentTarget(a, terms) {
     pid: term?.pid ?? 0, created: term?.created_ms ?? 0, cwd: term?.cwd ?? "",
     activity: term?.report?.msg ?? term?.status?.msg ?? "",
     kind: term?.report?.kind ?? term?.status?.kind ?? "",
-    turn: term?.turn ?? null, statusMs: term?.status_ms ?? null,
+    turn: term?.turn ?? null, seenTurn: term?.labels?.["herdr.seen"] ?? null, statusMs: term?.status_ms ?? null,
   };
 }
 
@@ -62,6 +62,11 @@ export async function interruptAgent(t) {
 export function pressKeys(t, keys) {
   // Presses named keys in the terminal (up, down, enter, esc, …).
   return hc(["keys", t.address, ...keys]);
+}
+
+export function tellSeen(t, turn) {
+  // Tells the core a person saw this agent's turn (`herdr.seen`, which every Herdr client reads to show it done or idle).
+  return hc(["label", t.address, `herdr.seen=${turn}`]);
 }
 
 export async function inputBox(command, t, ...args) {

@@ -136,6 +136,11 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
   reports. The 32 most recent conversations stay in memory, so switching back is instant.
 - **Following:** the chat stays at the bottom while you're there, and holds still when you scroll
   up.
+- **Seen:** an agent that finished while nobody watched is "done" until someone looks at it. Herdr
+  counts a terminal on screen as looked at, and the chat hides the terminal, so the chat does the
+  same for the agent it shows: in the active window it writes that agent's turn to the terminal's
+  `herdr.seen` label, once a turn while it stays in view, and "done" turns "idle" as it does in
+  the terminal. An agent in another tab, or in a window that isn't in front, stays "done".
 - **Highlight:** selected text, in the chat and in herdr's text boxes, and the bar behind inline
   code in replies use a dimmed accent.
 
@@ -184,7 +189,8 @@ agent is doing right now in `<session>/__live.json` beside its log (see Adding a
 - its OMP extension, where installed, writes only `<session>/__live.json` beside each OMP session's
   log (thinking and tool output included, readable by the user alone) and removes it when OMP
   closes the session;
-- types into terminals and stops a working agent with its own stop key;
+- types into terminals and stops a working agent with its own stop key; sets one label on the
+  terminal of the agent in view (`herdr.seen`, through `hc label`);
 - writes image copies and drawn diagrams under `cache/herdr-chat/` in the Herdr home, and deletes
   its own files there after a day (delete that folder along with the mod to remove everything);
 - sets the app's `accent` and `selection` colours to a dimmed accent while it runs, so selected
@@ -218,6 +224,11 @@ agent is doing right now in `<session>/__live.json` beside its log (see Adding a
   the colour changed.
 - **Sending:** send from the agent's machine without `HC_TERMINAL_ID` and `HC_SCOPE`, so the text
   arrives as plain typing.
+- **Seen:** Herdr marks an agent seen only while its terminal is drawn (the tab block, an agent
+  block, a peek); a mod showing the agent doesn't count. Write `herdr.seen=<turn>` yourself, by the
+  label's rules: only to raise it or when it's missing, and once a turn per look, so a "mark
+  unread" from another client holds. Herdr's "finished" sound and toast still follow its own
+  count, so they play for an agent you watch in the chat.
 - **Debug files:** write them outside the mod's folder, since any write inside reloads the mod.
 - **Its name:** `mods/herdr-chat/` is written into its paths (`platform.js`, `common.js`,
   `terminal.js`, `components/session-reader.js`) and its shared keys start with `herdr-chat.`,
