@@ -129,7 +129,7 @@ def parse_omp(path):
                 branch.append(o)
     state["chain"] = tip
     for o in branch:
-        omp_status(o)
+        omp_status(o, path)
         if o.get("type") == "message": omp_entry(o)
     agents = omp_agents(path)
     if agents is not None: state["status"] = dict(state["status"] or {}, agents=agents)
@@ -142,7 +142,13 @@ def omp_context(usage):
     every = int(usage.get("totalTokens") or 0) or sum(int(usage.get(k) or 0) for k in ("input", "output", "cacheRead", "cacheWrite"))
     return max(0, every - sum(int(side.get(k) or 0) for k in ("input", "output", "cacheRead")))
 
-def omp_status(o):
+# How much of a plan's text (characters) is passed on for its review, and of a call that waits for leave.
+PLAN_CHARS = 20000
+APPROVAL_CHARS = 4000
+# What the calls begun in this pass were given, by call id: OMP logs a call's start right before it asks leave for it.
+OMP_ARGS = {}
+
+def omp_status(o, log=""):
     """What an entry tells about the session, into state["status"], as OMP rebuilds it: the model of the
     default role (`model`; until one is logged, the latest reply's as `inferredModel`), a model for this
     session only that replaces it until the default role changes again (`localModel`: /switch, the TUI's
@@ -151,8 +157,11 @@ def omp_status(o):
     context held after the latest reply or compaction (`context`, None when unknown), what the replies
     read here cost (`cost`, which the chat adds to what earlier reads found), the to-do list (`todo`: the
     entry that set it, and its phases), whether OMP's TUI hid it (`todoHud`: the entry it judged, and
-    `dismissed` or `revealed`) and the ask call that waits for an answer (`ask`, see omp_ask; None once its
-    result, the person's message or a later reply ends the wait)."""
+    `dismissed` or `revealed`), the ask call that waits for an answer (`ask`, see omp_ask; None once its
+    result, the person's message or a later reply ends the wait), the tool call that waits for the
+    person's leave (`approval`: its id, its `tool` and `what` it would run, a bash call's command or
+    else the call's arguments; None once OMP logs how it was resolved) and the plan put up for review
+    (`plan`, see omp_plan; None once the person writes or plan mode ends). `log` is the session's log."""
     m, kind, seen = o.get("message") or {}, o.get("type"), {}
     if kind == "model_change" and o.get("model"):
         role = o.get("role") or "default"
@@ -172,10 +181,24 @@ def omp_status(o):
     elif kind == "custom" and o.get("customType") == "todo_hud_state":
         d = o.get("data") or {}
         seen["todoHud"] = {"id": str(d.get("sourceEntryId") or ""), "visibility": str(d.get("visibility") or "")}
+    elif kind == "custom" and o.get("customType") in ("tool_execution_start", "tool_approval_requested", "tool_approval_resolved"):
+        d = o.get("data") or {}
+        call, tool = str(d.get("toolCallId") or ""), str(d.get("toolName") or "")
+        if o["customType"] == "tool_execution_start": OMP_ARGS[call] = d.get("args")
+        elif o["customType"] == "tool_approval_requested":
+            args = OMP_ARGS.get(call)
+            what = str(args.get("command") or "") if tool == "bash" and isinstance(args, dict) else json.dumps(args, ensure_ascii=False) if args else ""
+            seen["approval"] = {"id": call, "tool": tool, "what": what[:APPROVAL_CHARS]}
+        else: seen["approval"] = None
+    elif kind == "mode_change" and o.get("mode") != "plan": seen["plan"] = None
     if kind == "message":
         calls = [c for c in m.get("content") or [] if isinstance(c, dict) and c.get("type") == "toolCall" and c.get("name") == "ask"] if m.get("role") == "assistant" else []
         if calls: seen["ask"] = omp_ask(calls[-1])
         elif m.get("role") in ("assistant", "user") or m.get("toolName") == "ask": seen["ask"] = None
+        if m.get("role") == "user": seen["plan"] = None
+        elif m.get("role") == "toolResult":
+            plan = omp_plan(m, log)
+            if plan: seen["plan"] = dict(plan, id=str(o["id"]))
     phases = omp_todo(o)
     if phases is not None: seen["todo"] = {"id": str(o["id"]), "phases": phases}
     if seen: state["status"] = dict(state["status"] or {}, **seen)
@@ -188,6 +211,23 @@ def omp_ask(call):
     if isinstance(html, str): return {"id": str(call.get("id") or ""), "html": html}
     questions = asked.get("questions") if isinstance(asked, dict) else None
     return {"id": str(call.get("id") or ""), "questions": questions} if isinstance(questions, list) and questions else None
+
+def omp_plan(m, log):
+    """The plan a tool result puts up for review: a `propose` call's, or a bash call's that ran OMP's
+    `propose` command. Its `title` and the `text` of its file, PLAN_CHARS of it at most (`more`, whether
+    the file goes on); None for any other result. OMP keeps a `local://` file in the folder named after
+    the session's `log`."""
+    d = m.get("details") if isinstance(m.get("details"), dict) else {}
+    ran = [d] if m.get("toolName") == "propose" else [c.get("inner") for c in d.get("toolCommands") or [] if isinstance(c, dict) and c.get("tool") == "propose"]
+    for p in ran:
+        path = str(p.get("planFilePath") or "") if isinstance(p, dict) else ""
+        if not path: continue
+        if path.startswith("local://"): path = os.path.join(os.path.splitext(log)[0], "local", path[len("local://"):])
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f: text = f.read(PLAN_CHARS + 1)
+        except OSError: text = ""
+        return {"title": str(p.get("title") or ""), "text": text[:PLAN_CHARS], "more": len(text) > PLAN_CHARS}
+    return None
 
 def omp_todo(o):
     """The to-do list an entry sets, as OMP rebuilds it (canonicalTodoPhases): a todo call's result (not a

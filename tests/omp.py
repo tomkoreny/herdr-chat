@@ -52,7 +52,7 @@ write([
 first = read()
 check("a fresh read reports the default role's model (not the advisor's), the level chosen and the one in force, the context as OMP counts it "
       "(less the provider's orchestration, not from an aborted reply), and what the replies cost (not side work like titles)",
-      status(first), {"model": "anthropic/claude-opus-5-5", "localModel": "", "level": "high", "effort": "auto", "inferredModel": "anthropic/claude-opus-5-5", "context": 1000, "cost": 0.375, "ask": None})
+      status(first), {"model": "anthropic/claude-opus-5-5", "localModel": "", "level": "high", "effort": "auto", "inferredModel": "anthropic/claude-opus-5-5", "context": 1000, "cost": 0.375, "ask": None, "plan": None})
 check("and starts the chat over", ("RESET", []) in first, True)
 offset = next(int(f[0]) for tag, f in first if tag == "OFFSET")
 leaf = next(f[0] for tag, f in first if tag == "LEAF")
@@ -65,7 +65,7 @@ write([
 ], "a")
 more = read(offset, leaf)
 check("a later read reports only what it saw: the switch, the context the provider counted, and its own cost",
-      status(more), {"model": "openai-codex/gpt-5.5", "localModel": "", "inferredModel": "openai-codex/gpt-5.5", "context": 2100, "cost": 0.5, "ask": None})
+      status(more), {"model": "openai-codex/gpt-5.5", "localModel": "", "inferredModel": "openai-codex/gpt-5.5", "context": 2100, "cost": 0.5, "ask": None, "plan": None})
 check("without starting over", ("RESET", []) in more, False)
 offset = next(int(f[0]) for tag, f in more if tag == "OFFSET")
 check("a read with nothing new reports no status", status(read(offset, "b3")), None)
@@ -129,7 +129,7 @@ check("the call's result ends the wait", status(answered), {"ask": None})
 offset = next(int(f[0]) for tag, f in answered if tag == "OFFSET")
 write([asking("q3", "q2", "ask2", ship), {"type": "message", "id": "q4", "parentId": "q3", "message": {"role": "user", "content": said("never mind")}}], "a")
 skipped = read(offset, "q2")
-check("as does a message the person sends instead of answering", status(skipped), {"ask": None})
+check("as does a message the person sends instead of answering", status(skipped), {"ask": None, "plan": None})
 offset = next(int(f[0]) for tag, f in skipped if tag == "OFFSET")
 questions = [{"id": "db", "question": "Which?", "options": [{"label": "SQLite"}]}]
 write([asking("q5", "q4", "ask3", {"i": "Asking", "questions": questions})], "a")
@@ -139,10 +139,33 @@ offset = next(int(f[0]) for tag, f in older if tag == "OFFSET")
 write([asking("q6", "q5", "ask4", {"i": "Asking"})], "a")
 check("a call with nothing to ask waits on nothing", status(read(offset, "q5")), {"ask": None})
 
+def custom(id, parent, kind, data):
+    return {"type": "custom", "customType": kind, "id": id, "parentId": parent, "data": data}
+write([{"type": "message", "id": "p1", "parentId": "q6", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "run1", "name": "bash", "arguments": {"command": "rm -rf build"}}]}},
+       custom("p2", "p1", "tool_execution_start", {"toolCallId": "run1", "toolName": "bash", "args": {"command": "rm -rf build"}}),
+       custom("p3", "p2", "tool_approval_requested", {"toolCallId": "run1", "toolName": "bash", "approvalMode": "always-ask"})], "a")
+asks = read()
+check("a call OMP asks leave for is reported with its tool and what it would run", status(asks)["approval"], {"id": "run1", "tool": "bash", "what": "rm -rf build"})
+offset = next(int(f[0]) for tag, f in asks if tag == "OFFSET")
+write([custom("p4", "p3", "tool_approval_resolved", {"toolCallId": "run1", "toolName": "bash", "approved": False})], "a")
+check("until OMP logs how it was resolved", status(read(offset, "p3")), {"approval": None})
+
+folder = log[:-len(".jsonl")]
+os.makedirs(os.path.join(folder, "local"))
+with open(os.path.join(folder, "local", "tidy-plan.md"), "w") as f: f.write("# Tidy\n\n- Remove build\n")
+proposed = lambda id, parent, details: {"type": "message", "id": id, "parentId": parent, "message": {"role": "toolResult", "toolCallId": "run2", "toolName": "bash", "content": said("ok"), "details": details}}
+inner = {"planFilePath": "local://tidy-plan.md", "title": "tidy", "planExists": True}
+write([proposed("p5", "p4", {"toolCommands": [{"tool": "propose", "exitCode": 0, "args": {"title": "tidy"}, "inner": inner}]}),
+       {"type": "mode_change", "id": "p6", "parentId": "p5", "mode": "plan", "data": {"planFilePath": "local://tidy-plan.md"}}], "a")
+check("a plan proposed from a bash call is reported for review with its title and its file's text, through plan mode's own entries",
+      status(read())["plan"], {"title": "tidy", "text": "# Tidy\n\n- Remove build\n", "more": False, "id": "p5"})
+write([{"type": "mode_change", "id": "p7", "parentId": "p6", "mode": "none", "data": {"approvedPlanFilePath": "local://tidy-plan.md"}}], "a")
+check("until plan mode ends", status(read())["plan"], None)
+write([proposed("p8", "p7", {"wallTimeMs": 3})], "a")
+check("a result that proposes nothing puts up no plan", status(read())["plan"], None)
+
 import time
 from datetime import datetime, timezone
-folder = log[:-len(".jsonl")]
-os.makedirs(folder)
 iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 def agent_log(name, started, tail, agent="task"):
     """A subagent's log beside the session's, as OMP starts it (title, session, session_init), then `tail`."""
