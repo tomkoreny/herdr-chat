@@ -16,10 +16,11 @@ def attach(terminal, observe, rows, cols):
     return pid, fd
 
 
+# What an attach asks its terminal and is told here: its cell size and what it is. Its colours (OSC 10, 11 and 12) are left unanswered:
+# herdr-core takes an attach's colours for the terminal's look, so white on black told a program in a light window that its terminal had
+# turned dark (a colour-scheme report, and the light one back at the detach) every time the chat typed into it. Unanswered, the look stays
+# the window's, and the attach is no slower.
 REPLIES = [
-    (b"\x1b]10;?", b"\x1b]10;rgb:ffff/ffff/ffff\x1b\\"),
-    (b"\x1b]11;?", b"\x1b]11;rgb:0000/0000/0000\x1b\\"),
-    (b"\x1b]12;?", b"\x1b]12;rgb:ffff/ffff/ffff\x1b\\"),
     (b"\x1b[16t", b"\x1b[6;20;10t"),
     (b"\x1b[c", b"\x1b[?62;22c"),
 ]

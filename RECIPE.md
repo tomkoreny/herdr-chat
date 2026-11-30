@@ -239,6 +239,11 @@ agent is doing right now in `<session>/__live.json` beside its log (see Adding a
   is still the other look's while `theme()` is the new one. Written back then, it stays, and
   replies and message bubbles are drawn in the other look's text colour. So set it only while its
   background and foreground are the app's (`model/highlight.js`).
+- **An attach's colours:** `hc attach` asks its terminal for its colours (OSC 10, 11, 12), and
+  herdr-core takes the answers for the look of the terminal it shows. Leave them unanswered when
+  typing through an attach of your own (`input-box.py`): answered white on black, every attach
+  told the program in a light window that its terminal had turned dark, and light again at the
+  detach. `attach --observe` reports nothing either way.
 - **Sending:** send from the agent's machine without `HC_TERMINAL_ID` and `HC_SCOPE`, so the text
   arrives as plain typing.
 - **Seen:** Herdr marks an agent seen only while its terminal is drawn (the tab block, an agent
