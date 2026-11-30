@@ -6,6 +6,7 @@ import { target, inputBox, interruptAgent, tellSeen } from "./terminal.js";
 import { SeenTurns, chatOnScreen } from "./model/seen.js";
 import { keyRows, splitCode, splitPictures, withCopyRows, stepRows, stepText, withoutRetracted } from "./model/transcript.js";
 import { hash } from "./model/hash.js";
+import { dimmedHighlight } from "./model/highlight.js";
 import { pictureFor, picturesChanged } from "./images.js";
 import { row } from "./ui/rows.js";
 import { hud } from "./ui/hud.js";
@@ -23,16 +24,10 @@ import { Composer } from "./components/composer.js";
 import { SessionReader } from "./components/session-reader.js";
 
 function inputHighlight(cx) {
-  // The component theme's accent and selection as a dimmed accent: selected text, in the chat and in herdr's text boxes, and the
-  // bar the chat's markdown draws behind inline code (in the undimmed accent it covers the text). set_theme restarts every mod
-  // copy, so only when the colours differ.
-  const t = theme(), th = cx.theme();
-  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-  const a = rgb(t.accent), b = rgb(t.surface), k = th.is_dark ? 0.32 : 0.28;
-  const want = "#" + a.map((v, i) => Math.round(v * k + b[i] * (1 - k)).toString(16).padStart(2, "0")).join("");
-  const see = `${t.accent.slice(0, 7)}${th.is_dark ? "47" : "40"}`;
-  if (th.colors.accent.slice(0, 7).toLowerCase() === want && th.colors.selection.slice(0, 7).toLowerCase() === see.slice(0, 7).toLowerCase()) return;
-  set_theme({ appearance: th.appearance, tokens: { colors: { ...th.colors, accent: want, selection: see }, spacing: th.spacing, radius: th.radius } });
+  // Sets the component theme's accent and selection to a dimmed accent (model/highlight.js says when, and to what). set_theme restarts
+  // every mod copy, so only when there is something to set.
+  const th = cx.theme(), colors = dimmedHighlight(theme(), th);
+  if (colors) set_theme({ appearance: th.appearance, tokens: { colors, spacing: th.spacing, radius: th.radius } });
 }
 
 const SPARK = ["·", "✢", "✶", "✻", "✽", "✻", "✶", "✢"];

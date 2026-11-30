@@ -159,7 +159,7 @@ the terminal itself belongs to the layout. The same mod runs twice: as the chat
 | `header.js` | the terminal pane header with the toggle |
 | `common.js` | session keys, each session's view, `layout.select` |
 | `components/` | `chat-list.js` (rows, measuring, following), `question-card.js`, `ask-form.js` (OMP's ask form, filled in and sent), `composer.js` (reply box, drafts, images, sending, status line), `session-reader.js` (reading and keeping conversations), `skill-menu.js` (skills, commands and their choices) |
-| `model/` | pure data, free of gpui and herdr imports: transcript folding, session state, status line, the to-do list and subagents card, the live activity, prompt parsing, OMP's ask form (its HTML read, and the keys that fill it in), caret, hash |
+| `model/` | pure data, free of gpui and herdr imports: transcript folding, session state, status line, the to-do list and subagents card, the live activity, prompt parsing, OMP's ask form (its HTML read, and the keys that fill it in), the dimmed highlight, caret, hash |
 | `ui/` | `primitives.js` (icons, buttons, badges, toggle), `rows.js` (each conversation row), `hud.js` (the to-do list and subagents card) and `live.js` (the live activity under the working spark) |
 | `harnesses/` | one adapter per agent: label, image style, drafts, prompt options, input box, skills, reader. All agent-specific behaviour lives here |
 | `readers/` | the session reader in Python 3.6+, one file per agent beside `common.py` and `main.py`, joined in `manifest.json` order |
@@ -221,7 +221,11 @@ agent is doing right now in `<session>/__live.json` beside its log (see Adding a
 - **Sizes:** measured sizes include the app's zoom and layout sizes take unzoomed px, so every
   measured size goes through `measure.js`.
 - **Theme colours:** `set_theme` restarts every mod copy, so apply it from a timer and only when
-  the colour changed.
+  the colour changed. Herdr sets its own component theme when it next draws: after the system
+  switches light and dark behind a hidden window (macOS does it at sunrise and sunset), `cx.theme()`
+  is still the other look's while `theme()` is the new one. Written back then, it stays, and
+  replies and message bubbles are drawn in the other look's text colour. So set it only while its
+  background and foreground are the app's (`model/highlight.js`).
 - **Sending:** send from the agent's machine without `HC_TERMINAL_ID` and `HC_SCOPE`, so the text
   arrives as plain typing.
 - **Seen:** Herdr marks an agent seen only while its terminal is drawn (the tab block, an agent
@@ -287,4 +291,5 @@ agent is doing right now in `<session>/__live.json` beside its log (see Adding a
 - A picture in an agent's reply shows in it, from this machine or another.
 - On OMP, `/` lists its commands, `/effort ` offers its levels, and picking a model in the status
   line switches the session's model, which the line shows once OMP has logged it.
-- Changing the theme changes the chat's colours.
+- Changing the theme changes the chat's colours, also when the system switches light and dark
+  while the window is hidden.
