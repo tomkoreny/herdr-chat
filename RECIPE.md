@@ -15,9 +15,10 @@ as it was, one `ctrl-shift-l` away.
 
 Each machine with agents needs Python 3: `python3`, or `py -3` / `python` on Windows.
 
-For OMP's live activity under the working spark, copy `omp/herdr-chat-live.ts` into
-`~/.omp/agent/extensions/` on each machine that runs OMP. OMP loads it when it starts, so sessions
-already running show it once restarted. Without it the chat works as before.
+For OMP's live activity under the working spark, and for a chat on another machine to hear of new
+messages at once, copy `omp/herdr-chat-live.ts` into `~/.omp/agent/extensions/` on each machine
+that runs OMP. OMP loads it when it starts, so sessions already running show it once restarted.
+Without it the chat works as before.
 
 **To add the chat to your own layout**, wrap its `{ "tab": "active" }` block in this stack and give
 its pane look the mod as a header. The mod looks for these names:
@@ -146,7 +147,12 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
   shown before is released, since herdr watches at most 64 folders for all mods), and the working
   agent on screen every 1.5 s. Another machine's folders can't be watched, so an idle agent there
   is read every 5 s while it's on screen: a model switched in its terminal changes nothing herdr
-  reports. The 32 most recent conversations stay in memory, so switching back is instant.
+  reports. An agent that says itself when its logs grow isn't asked like that: OMP's extension
+  keeps their size in a label on its terminal (`herdr-chat.log`), herdr hands a label on to every
+  client at once, and the chat reads when it changes (at most once a second), and otherwise every
+  20 s, in case a change went unsaid. A read that brings new entries under an unchanged label
+  shows the signal isn't working, and the agent is asked every few seconds again until the label
+  changes. The 32 most recent conversations stay in memory, so switching back is instant.
 - **Following:** the chat stays at the bottom while you're there, and holds still when you scroll
   up.
 - **Seen:** an agent that finished while nobody watched is "done" until someone looks at it. Herdr
@@ -183,7 +189,8 @@ the terminal itself belongs to the layout. The same mod runs twice: as the chat
 | `icons/` | the mod's SVG icons |
 
 **OMP extension** `omp/herdr-chat-live.ts`, outside the mod: run by OMP itself, it keeps what the
-agent is doing right now in `<session>/__live.json` beside its log (see Adding an agent).
+agent is doing right now in `<session>/__live.json` beside its log, and the size of the session's
+logs in a label on OMP's terminal (see Adding an agent).
 
 ## Watch out
 
@@ -201,7 +208,9 @@ agent is doing right now in `<session>/__live.json` beside its log (see Adding a
   the process list, to find which session runs in each terminal;
 - its OMP extension, where installed, writes only `<session>/__live.json` beside each OMP session's
   log (thinking and tool output included, readable by the user alone) and removes it when OMP
-  closes the session;
+  closes the session; in a herdr-core terminal it also runs `hc label` on its own terminal, to keep
+  the size of the session's logs in the label `herdr-chat.log` (two numbers, removed with the
+  session), which every herdr client of that machine can read;
 - types into terminals and stops a working agent with its own stop key; sets one label on the
   terminal of the agent in view (`herdr.seen`, through `hc label`);
 - writes image copies and drawn diagrams under `cache/herdr-chat/` in the Herdr home, and deletes
@@ -284,7 +293,11 @@ agent is doing right now in `<session>/__live.json` beside its log (see Adding a
   agent keeps what it is doing right now (`model/live.js` reads it: `kind` thinking, text, call,
   tool or idle, with `tool`, `intent` and `text`); the chat reads it every 0.3 s while the agent
   works (1 s on another machine, 3 s while there is no file). OMP writes it through
-  `omp/herdr-chat-live.ts`, since OMP logs a message only once it ends.
+  `omp/herdr-chat-live.ts`, since OMP logs a message only once it ends. An agent on another machine
+  can also say when its logs grow, so the chat needn't ask: a label `herdr-chat.log` on its own
+  terminal (`hc label $HC_TERMINAL_ID herdr-chat.log=<anything that changes with the logs>`, a
+  millisecond's work), set at most twice a second and removed when the session ends. The chat
+  reads it as `logMark` (`terminal.js`) and follows `LogSignal` (`model/session.js`).
 
 **Platform notes:**
 
@@ -304,6 +317,9 @@ agent is doing right now in `<session>/__live.json` beside its log (see Adding a
 - A message sent from the chat reaches the terminal as plain text, and the reply appears as it's
   written.
 - An agent on another machine shows its conversation the same way.
+- An OMP session on another machine, started with the extension, has `herdr-chat.log` among its
+  terminal's labels (`hc get <t>`); a reply shows in the chat within a second of its log growing,
+  and while nothing changes the log is read once in 20 s.
 - A pasted screenshot shows as a thumbnail and reaches the agent as an image.
 - A question with choices shows as a card, and answering it in the chat answers it in the terminal.
 - An OMP ask form shows whole in the card, and Submit there submits it in the terminal with the

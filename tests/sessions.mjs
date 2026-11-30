@@ -4,7 +4,7 @@ import { join } from "path";
 import { execFileSync } from "child_process";
 import { stage, MOD } from "./stage.mjs";
 
-const { parseReader, parseReaderInSlices, applyRead, blankSession, readerArgs, embeddedReader, readerFromFolder, compressProgram, compressedReader, readerProgram, batchProgram, splitBatch, quietRead, QUIET_EVERY, REMOTE_IDLE_EVERY } = await stage().load("model/session.js");
+const { parseReader, parseReaderInSlices, applyRead, blankSession, readerArgs, embeddedReader, readerFromFolder, compressProgram, compressedReader, readerProgram, batchProgram, splitBatch, quietRead, LogSignal, QUIET_EVERY, REMOTE_IDLE_EVERY, SIGNALLED_EVERY, MARK_READ_GAP } = await stage().load("model/session.js");
 let failed = 0;
 const check = (name, ok) => { console.log(`${ok ? "PASS" : "FAIL"} ${name}`); if (!ok) failed++; };
 const enc = encodeURIComponent;
@@ -74,4 +74,29 @@ check("an idle agent here is left to its folder watch", due({ status: "idle", re
 check("a working one has its card read, and its log too on another machine",
   due({ status: "working", remote: false }, null, QUIET_EVERY) === '{"card":true,"log":false}' && due({ status: "working", remote: true }, null, QUIET_EVERY) === '{"card":true,"log":true}');
 check("a blocked one only its card", due({ status: "blocked", remote: true }, null, QUIET_EVERY) === '{"card":true,"log":false}');
+
+// An agent that says itself when its logs grow (a mark on its terminal, which herdr hands on at once).
+const told = (t, since, logSince) => JSON.stringify(quietRead(t, null, since, true, logSince));
+check("an idle agent on another machine that says when its logs grow isn't asked every few seconds, only now and again",
+  told({ status: "idle", remote: true }, REMOTE_IDLE_EVERY, REMOTE_IDLE_EVERY) === "null" && told({ status: "idle", remote: true }, SIGNALLED_EVERY, SIGNALLED_EVERY) === '{"card":false,"log":true}');
+check("a working one keeps its card read, without its log",
+  told({ status: "working", remote: true }, QUIET_EVERY, QUIET_EVERY) === '{"card":true,"log":false}' && told({ status: "working", remote: true }, QUIET_EVERY, SIGNALLED_EVERY) === '{"card":true,"log":true}');
+check("a read that fails isn't tried again at every look", told({ status: "idle", remote: true }, QUIET_EVERY - 1, SIGNALLED_EVERY * 3) === "null");
+let signal = new LogSignal();
+check("the mark a session is first seen with asks for no read: the session is read anyway", [signal.due("10.0", 1000), signal.trusted("10.0")].join() === ",true");
+check("a changed mark asks for one at once", signal.due("25.0", 5000) === 5000);
+check("the next change waits a moment after that read, and changes before it comes ask for nothing more",
+  [signal.due("30.0", 5200), signal.due("41.0", 5400), signal.due("41.0", 5500)].join() === `${5000 + MARK_READ_GAP},,`);
+check("a change after it is read at once again", signal.due("50.0", 9000) === 9000);
+check("no mark, no signal: the agent is asked as before", [new LogSignal().due(null, 0), new LogSignal().trusted(null)].join() === ",false");
+signal = new LogSignal();
+signal.due("10.0", 0); signal.read("10.0", true);
+signal.due("20.0", 100); signal.read("20.0", true);
+check("a read that brings new entries under a new mark is what the signal promised", signal.trusted("20.0"));
+signal.read("20.0", false);
+check("one that brings nothing under the same mark too", signal.trusted("20.0"));
+signal.read("20.0", true);
+check("new entries under the mark the read before ran under went unsaid: that mark is no signal", !signal.trusted("20.0"));
+signal.due("31.0", 200); signal.read("31.0", true);
+check("until it changes again", signal.trusted("31.0"));
 process.exit(failed ? 1 : 0);

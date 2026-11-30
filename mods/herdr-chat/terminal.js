@@ -28,6 +28,8 @@ function agentTarget(a, terms) {
     activity: term?.report?.msg ?? term?.status?.msg ?? "",
     kind: term?.report?.kind ?? term?.status?.kind ?? "",
     turn: term?.turn ?? null, seenTurn: term?.labels?.["herdr.seen"] ?? null, statusMs: term?.status_ms ?? null,
+    // What the agent's own extension says of its logs' size (see LogSignal), where it has one.
+    logMark: term?.labels?.["herdr-chat.log"] ?? null,
   };
 }
 

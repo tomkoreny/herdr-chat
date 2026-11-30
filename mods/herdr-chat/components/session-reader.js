@@ -4,7 +4,7 @@ import { sessionOf, chatKey } from "../common.js";
 import { base64Utf8, onWindows, python } from "../platform.js";
 import { target, agentTargets, readScreen } from "../terminal.js";
 import { supportedNames } from "../harnesses/index.js";
-import { blankSession, parseReaderInSlices, applyRead, readerArgs, embeddedReader, readerFromFolder, compressProgram, compressedReader, readerProgram, batchProgram, splitBatch, quietRead } from "../model/session.js";
+import { blankSession, parseReaderInSlices, applyRead, readerArgs, embeddedReader, readerFromFolder, compressProgram, compressedReader, readerProgram, batchProgram, splitBatch, quietRead, LogSignal } from "../model/session.js";
 import { livePath, parseLive } from "../model/live.js";
 
 const SESSIONS_KEPT = 32;
@@ -81,7 +81,7 @@ export class SessionReader {
     this.session = blankSession();
     this.session.note = "Loading conversation…";
     this.key = ""; this.lastRead = 0; this.sessions = new Map();
-    this.facts = null; this.dueReads = [];
+    this.facts = null; this.dueReads = []; this.signal = new LogSignal();
   }
 
   noticeAgents(cx) {
@@ -105,7 +105,11 @@ export class SessionReader {
     this.facts = now;
     if (first) { this.warm(cx); return; }
     const shown = all.find(t => chatKey(t) === this.key);
-    const due = quietRead(shown, this.session.status, at - Math.max(this.shownChangedAt ?? 0, this.quietReadAt ?? 0));
+    // An agent on another machine that says when its logs grow is read then, and otherwise only now and again (LogSignal).
+    const mark = shown?.remote ? shown.logMark : null;
+    const markRead = shown?.remote ? this.signal.due(mark, at) : null;
+    if (markRead != null) this.dueReads.push({ key: this.key, at: markRead });
+    const due = quietRead(shown, this.session.status, at - Math.max(this.shownChangedAt ?? 0, this.quietReadAt ?? 0), this.signal.trusted(mark), at - (this.session.readAt || 0));
     if (due) {
       this.quietReadAt = at;
       if (due.log) this.read(cx);
@@ -150,7 +154,7 @@ export class SessionReader {
     // Shows another session: the one on screen kept, the new one restored (or started).
     this.shownChangedAt = Date.now();
     this.stash();
-    this.key = key; this.lastId = ""; this.screenAskedAt = 0;
+    this.key = key; this.lastId = ""; this.screenAskedAt = 0; this.signal = new LogSignal();
     this.watchToken = (this.watchToken ?? 0) + 1; this.watchedPath = ""; this.readError = ""; this.readStartedAt = 0;
     this.folderWatch?.cancel();
     const kept = key ? this.sessions.get(key) : null;
@@ -230,7 +234,9 @@ export class SessionReader {
 
   merge(update, t) {
     // Applies the reader's update to the session on screen and remembers its log, for the agent it was read from.
+    const before = this.session.offset;
     applyRead(this.session, update);
+    if (t.remote) this.signal.read(t.logMark, this.session.offset !== before);
     this.session.readAt = Date.now();
     this.rememberPath(sessionOf(t), this.session.path, this.session.hint);
     const last = this.session.messages[this.session.messages.length - 1];

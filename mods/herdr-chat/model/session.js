@@ -95,17 +95,53 @@ export function applyRead(s, r) {
   } else if (s.note && s.messages.length) s.note = "";
 }
 
-export const QUIET_EVERY = 1500, REMOTE_IDLE_EVERY = 5000;
+export const QUIET_EVERY = 1500, REMOTE_IDLE_EVERY = 5000, SIGNALLED_EVERY = 20000, MARK_READ_GAP = 1000;
 
-export function quietRead(t, status, since) {
+export function quietRead(t, status, since, signalled = false, logSince = since) {
   // What the shown agent `t` is due when nothing herdr reports changed, `since` ms after the last such look; null when nothing is.
   // A working or blocked one has its question card read every QUIET_EVERY, and its log too while it works on another machine,
   // whose logs can't be watched from here. Another machine's idle agent has its log read every QUIET_EVERY while its subagents
   // work (from `status`), else every REMOTE_IDLE_EVERY: a model switched there while it's idle changes nothing herdr reports.
+  // One that says itself when its logs grow (`signalled`, see LogSignal) is read then, and here only every SIGNALLED_EVERY
+  // (`logSince`: ms since its log was last read), in case a change went unsaid.
   if (!t) return null;
-  if (t.status === "working" || t.status === "blocked") return since >= QUIET_EVERY ? { card: true, log: Boolean(t.remote) && t.status === "working" } : null;
+  const logDue = !signalled || logSince >= SIGNALLED_EVERY;
+  if (t.status === "working" || t.status === "blocked") return since >= QUIET_EVERY ? { card: true, log: Boolean(t.remote) && t.status === "working" && logDue } : null;
   if (!t.remote) return null;
+  if (signalled) return logDue && since >= QUIET_EVERY ? { card: false, log: true } : null;
   return since >= (status?.agents?.length ? QUIET_EVERY : REMOTE_IDLE_EVERY) ? { card: false, log: true } : null;
+}
+
+export class LogSignal {
+  constructor() {
+    // What an agent on another machine says of its logs: a mark on its terminal (the `herdr-chat.log` label, which its harness's
+    // extension sets to the logs' size whenever they grow) that herdr hands on at once, where its files can't be watched. It says
+    // when to read, and whether it can be trusted: a read that brings new entries under the mark the read before ran under means
+    // a change went unsaid, and that mark is no signal until it changes again.
+    this.mark = undefined; this.readAt = 0; this.seen = undefined; this.stale = null;
+  }
+
+  due(mark, now = Date.now()) {
+    // When to read for the `mark` herdr reports now (null without one): null when it's as it was, on the first look (the session is
+    // read anyway) or while a read for an earlier change is still to come; else at once, or MARK_READ_GAP after the read before.
+    if (mark === this.mark) return null;
+    const first = this.mark === undefined;
+    this.mark = mark;
+    if (first || mark == null || this.readAt > now) return null;
+    this.readAt = Math.max(now, this.readAt + MARK_READ_GAP);
+    return this.readAt;
+  }
+
+  trusted(mark) {
+    // Whether `mark` stands for a working signal, so the log needn't be asked for every few seconds.
+    return mark != null && mark !== this.stale;
+  }
+
+  read(mark, grew) {
+    // After a read begun under `mark`, with whether it brought new entries.
+    if (grew && mark != null && mark === this.seen) this.stale = mark;
+    this.seen = mark;
+  }
 }
 
 const REMOTE_TAIL_MB = 6;

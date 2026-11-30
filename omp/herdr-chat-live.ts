@@ -8,13 +8,22 @@
 //   {"v": 1, "at": <ms>, "kind": "thinking" | "text" | "call" | "tool" | "idle",
 //    "tool": "<tool name>", "intent": "<its intent>", "text": "<the last 2000 characters>"}
 //
+// It also tells herdr-core when the session's logs grow, so a chat on another machine, which can't
+// watch them, reads them then instead of asking every few seconds: their size as a label on OMP's
+// own terminal, `herdr-chat.log=<the log's bytes>.<its subagents' logs' bytes>`, looked at twice a
+// second and set when it changed (herdr-core hands a label on to every client at once). Only in a
+// herdr-core terminal (HC_TERMINAL_ID), and only for a session of its own, not a subagent's.
+//
 // Install it in ~/.omp/agent/extensions/. OMP loads extensions when it starts.
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 const EVERY = 250;
 const KEEP = 2000;
+const MARK_EVERY = 500;
+const MARK = "herdr-chat.log";
 
 type Live = { kind: "thinking" | "text" | "call" | "tool" | "idle"; tool?: string; intent?: string; text?: string };
 type Fields = Record<string, unknown>;
@@ -36,6 +45,51 @@ export default function herdrChatLive(pi: ExtensionAPI) {
   let pending = false;
   let closed = false;
   const running = new Map<string, Live>();
+  // The session's log, what herdr-core was last told of its size, and the watch on it (see mark).
+  let log = "";
+  let marked = "";
+  let marking = false;
+  let watch: NodeJS.Timeout | undefined;
+  let hc = "hc";
+  const terminal = process.env.HC_TERMINAL_ID ?? "";
+
+  const unwatch = () => {
+    clearInterval(watch);
+    watch = undefined;
+  };
+
+  const sizes = () => {
+    // The log's size and its subagents' logs' together: OMP keeps theirs in the folder named after the session's log.
+    let own = 0, theirs = 0;
+    try { own = fs.statSync(log).size; } catch {}
+    const dir = log.slice(0, -".jsonl".length);
+    try {
+      for (const name of fs.readdirSync(dir)) if (name.endsWith(".jsonl") && !name.startsWith("__")) theirs += fs.statSync(path.join(dir, name)).size;
+    } catch {}
+    return `${own}.${theirs}`;
+  };
+
+  const mark = () => {
+    // Tells herdr-core the logs' size when it changed: `hc label` on this terminal, one call at a time. A core that is gone isn't
+    // started for it (any hc command would).
+    const socket = process.env.HC_TERMINAL_SOCKET;
+    if (!log || closed || marking || (socket && !fs.existsSync(socket))) return;
+    const now = sizes();
+    if (now === marked) return;
+    marking = true;
+    const child = spawn(hc, ["label", terminal, `${MARK}=${now}`], { stdio: "ignore" });
+    child.on("error", () => {
+      // No `hc` on OMP's PATH: its usual place is tried, and without one there the chat is left to ask as before.
+      marking = false;
+      const home = process.env.HOME;
+      if (hc === "hc" && home) hc = path.join(home, ".local", "bin", "hc");
+      else unwatch();
+    });
+    child.on("exit", code => {
+      marking = false;
+      if (code === 0) marked = now;
+    });
+  };
 
   const write = () => {
     if (!file || closed) return;
@@ -58,10 +112,17 @@ export default function herdrChatLive(pi: ExtensionAPI) {
   };
 
   const follow = (ctx: unknown) => {
-    // The live file of the session `ctx` belongs to: beside its log, in the folder named after it.
+    // The session `ctx` belongs to: its live file, beside its log in the folder named after it, and the watch on its logs' size, for a
+    // session of its own (a subagent's log lies in its parent's folder) in a herdr-core terminal.
     const manager = isFields(ctx) ? ctx.sessionManager : undefined;
-    const log = isFields(manager) && typeof manager.getSessionFile === "function" ? manager.getSessionFile() : undefined;
-    file = typeof log === "string" && log.endsWith(".jsonl") ? path.join(log.slice(0, -".jsonl".length), "__live.json") : "";
+    const found = isFields(manager) && typeof manager.getSessionFile === "function" ? manager.getSessionFile() : undefined;
+    log = typeof found === "string" && found.endsWith(".jsonl") ? found : "";
+    file = log ? path.join(log.slice(0, -".jsonl".length), "__live.json") : "";
+    if (!terminal || !log || closed || fs.existsSync(`${path.dirname(log)}.jsonl`)) unwatch();
+    else if (!watch) {
+      watch = setInterval(mark, MARK_EVERY);
+      watch.unref?.();
+    }
   };
 
   pi.on("session_start", (_event, ctx) => follow(ctx));
@@ -114,6 +175,9 @@ export default function herdrChatLive(pi: ExtensionAPI) {
 
   pi.on("session_shutdown", () => {
     closed = true;
+    unwatch();
     try { if (file) fs.rmSync(file, { force: true }); } catch {}
+    // The mark goes with the session: left on the terminal, it would say of a later program's logs that they never change.
+    try { if (marked) spawnSync(hc, ["label", terminal, `${MARK}=`], { stdio: "ignore", timeout: 2000 }); } catch {}
   });
 }
