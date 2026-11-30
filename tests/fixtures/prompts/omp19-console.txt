@@ -1,0 +1,57 @@
+
+                                            ████████████
+                                               ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                               ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                               ▒▒  ██                  █
+                                                   ██       v19.2.0
+
+                         Tip: Pair up live: `/collab` shares your session through an end-to-end
+                          encrypted relay link — a teammate runs `/join <link>` to watch tool
+                                  calls stream and prompt the agent from their own omp
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Update Available
+ New version 19.3.0 is available. Run: omp update
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+ Use the ask tool right now to ask me exactly one question, "Which color?", with two radio options: Red and Blue. Do
+ nothing else first.
+
+
+╭───  Ask ────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  Which color?                                                                                                        │
+│   Blue                                                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ Warning: Fallback: openai-codex/gpt-6.2-astra:xhigh -> anthropic/claude-opus-5-5:xhigh
+ Advisor request failed: Codex error event: Codex is at capacity, please try again later
+ (code=turn_rate_limit_exceeded) retry-after-ms=376000
+
+ You selected Blue.
+
+ Fallback succeeded on anthropic/claude-opus-5-5:xhigh
+
+
+ Call the bash tool once with pty set to true and this exact command: read -p "name? " x; echo "hi $x"   Then reply
+ with the single word done.
+
+
+╭─── Prompting for name ───────────────────────────────────────────────────────────────────────────────────────────────╮
+│   read -p name?  x                                                                                                   │
+│   print(f"hi {x}")                                                                                                   │
+╰─── elapsed 46.0s ────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Console read -p "name? " x; echo "hi $x" ⟨running⟩                                                                  │
+│                                                                                                                      │
+│󱊷 force-kill · input forwarded to PTY                                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

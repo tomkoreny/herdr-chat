@@ -314,6 +314,9 @@ export class Composer {
     };
     cx.spawn(async cx => {
       try {
+        // A message typed into a list of choices would pick the row under its cursor: it isn't sent.
+        const why = this.host.card.blocksMessage(t);
+        if (why) throw new Error(why);
         // With an ask form waiting, the message is sent in place of an answer, not typed into the form.
         if (t.status === "blocked" && !(await this.host.card.stepAside(t, cx)) && !(await this.host.card.stillCurrent(t)))
           throw new Error("The prompt changed. Review it again before answering.");
@@ -343,16 +346,19 @@ export class Composer {
         this.mirror = { session: sessionOf(t), sig: "\u0000", images: [], paths: [], pasted: "", textBox: "", box: "", foreign: false };
         this.keepSent(attached, placed, t, cx);
         this.host.list.follow();
+        if (typed.startsWith("/")) this.host.card.lookAgain(cx, t, true);
       } catch (e) { this.host.note = String(e); restore(); }
       finally { this.host.sending = false; cx.notify(); }
     });
   }
 
   sendCommand(text, cx) {
-    // Runs one of the agent's commands (picked in the status line) in its terminal, leaving the draft alone. Never while the agent waits on a question: the keys would answer it.
+    // Runs one of the agent's commands (picked in the status line) in its terminal, leaving the draft alone. Never while the agent waits on a question or has a picker open: the keys would answer it.
     const t = target();
     if (!t || this.host.sending) return;
     if (t.status === "blocked") { this.host.note = `${t.label} is waiting on a question: answer it before running ${text}`; cx.notify(); return; }
+    const why = this.host.card.blocksMessage(t);
+    if (why) { this.host.note = why; cx.notify(); return; }
     this.host.sending = true;
     cx.notify();
     cx.spawn(async cx => {
@@ -360,6 +366,7 @@ export class Composer {
         const r = await sendMessage(t, text, false);
         if (r.code !== 0) throw new Error(r.stderr || "Send failed");
         this.host.list.follow();
+        this.host.card.lookAgain(cx, t, true);
       } catch (e) { this.host.note = `Couldn't run ${text}: ${e}`; }
       finally { this.host.sending = false; cx.notify(); }
     });
@@ -371,8 +378,8 @@ export class Composer {
     if (!active) return hint.child("");
     const switches = active.harness.status ?? {};
     const parts = statusParts(status, this.menu.command(active, switches.model)?.choices);
-    // While an ask form waits, a message isn't an answer to it.
-    const instead = this.host.card.formWaits(active) ? "A message here is sent in place of the form's answers" : "";
+    // While an ask form waits, a message isn't an answer to it; while a list of choices or a picker shows, none is sent.
+    const instead = this.host.card.blocksMessage(active) || (this.host.card.formWaits(active) ? "A message here is sent in place of the form's answers" : "");
     if (!parts) return hint.child(instead || `Sends to the live ${active.label} terminal · drop or paste an image to attach it`);
     const chip = (id, label, command, current) => {
       const can = Boolean(command && this.menu.command(active, command)?.choices?.length) && active.status !== "blocked";

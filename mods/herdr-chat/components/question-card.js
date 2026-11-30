@@ -3,7 +3,7 @@ import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
 import { switchTo, sessionOf, chatKey } from "../common.js";
 import { onWindows } from "../platform.js";
 import { target, readPrompt, pressKeys, sendMessage, inputBox } from "../terminal.js";
-import { parsePrompt, looksLikePrompt, keysFor, typedAnswer, sameOption, previewKey, fullPreview } from "../model/prompts.js";
+import { parsePrompt, looksLikePrompt, promptLines, keysFor, typedAnswer, sameOption, previewKey, fullPreview } from "../model/prompts.js";
 import { shared } from "herdr";
 import { COLUMN, mono, keyButton, checkbox, cardTitle } from "../ui/primitives.js";
 import { AskForm } from "./ask-form.js";
@@ -16,6 +16,12 @@ const PREVIEW_LABEL_CHARS = 28;
 const ROW_PAUSE = 500;
 const SCROLL_TRIES = 12;
 const ROW_SETTLE = 3000;
+// How long (ms) after a command run from the chat an idle agent's screen is read for what it opened, and how often a box read off an idle
+// agent's screen is read again.
+const LOOK_FOR = 2500;
+const IDLE_READ_EVERY = 1500;
+
+const waiting = t => t.status === "blocked" || t.status === "working";
 
 function stacked(o) {
   // Whether an option's description needs a line of its own.
@@ -56,8 +62,19 @@ export class QuestionCard {
   }
 
   notice(cx, t, ask) {
-    // Each tick, with the form the shown session's log says is waiting (the reader's `ask`).
+    // Each tick, with the form the shown session's log says is waiting (the reader's `ask`). A box read off an idle agent's screen is
+    // read again while it shows: herdr reports nothing when it closes.
     this.form.notice(cx, t, ask);
+    if (t && !waiting(t) && (this.choices || this.unread) && Date.now() - (this.idleReadAt ?? 0) >= IDLE_READ_EVERY) { this.idleReadAt = Date.now(); this.read(cx, t); }
+  }
+
+  blocksMessage(t) {
+    // Why a message can't be typed into what agent `t` shows, or "" (the reply box says it under itself, and when one is sent anyway). A
+    // list of choices takes Enter as its answer, so a message typed into it picks the row under the cursor, and so does one typed into a
+    // picker an idle agent has open. A list that says it takes typing (an approval, which a message denies) takes it.
+    if (this.choices?.takesText === false) return "Answer in the card first, or cancel it with Esc: a message would pick its highlighted choice";
+    if (this.unread && !waiting(t) && t.harness.prompt?.boxed) return `Close what ${t.label} has open first (Esc), or open the terminal: a message would be typed into it`;
+    return "";
   }
 
   formWaits(t) {
@@ -108,7 +125,8 @@ export class QuestionCard {
     const text = await readPrompt(t);
     if (text == null) return false;
     if (this.choices) return parsePrompt(t.harness, text)?.sig === this.choices.sig;
-    return (target()?.status === "blocked" || this.unread) && Boolean(this.screen) && text === this.screen;
+    const same = t.harness.prompt?.boxed ? promptLines(t.harness, text).join("\n") === promptLines(t.harness, this.screen).join("\n") : text === this.screen;
+    return (target()?.status === "blocked" || this.unread) && Boolean(this.screen) && same;
   }
 
   choose(index, cx) {
@@ -225,10 +243,12 @@ export class QuestionCard {
     });
   }
 
-  lookAgain(cx, t) {
-    // Reads the screen soon after keys, since a blocked agent reports no change when a question moves on.
+  lookAgain(cx, t, command = false) {
+    // Reads the screen soon after keys, since a blocked agent reports no change when a question moves on. After a command run from the
+    // chat (`command`) an idle agent is read too, a little later: the command may have opened a picker, which no agent reports.
+    if (command) this.lookUntil = Date.now() + LOOK_FOR;
     cx.spawn(async cx => {
-      for (const ms of [250, 700]) {
+      for (const ms of command ? [400, 1200] : [250, 700]) {
         await cx.sleep(ms);
         if (target()?.address === t.address) this.read(cx, target());
       }
@@ -246,11 +266,12 @@ export class QuestionCard {
     // The card for a prompt on screen: a form, a question with its choices, or a blocked agent's last lines.
     if (this.form.visible(active)) return this.form.render(t, active);
     if (this.form.settling || this.form.sent) return null;
-    const q = active && (active.status === "blocked" || active.status === "working") ? this.choices : null;
+    const q = active && waiting(active) ? this.choices : null;
     if (active?.status !== "blocked" && !q && !this.unread) return null;
     const fold = q ? JSON.stringify(q.steps.length ? q.steps.map(s => s.label) : q.question) : `screen:${active?.address}`;
     if (fold !== this.cardFold) { this.cardFold = fold; this.cardFolded = false; }
-    const title = active.kind === "permission" ? `${active.label} needs permission` : q ? `${active.label} is asking` : `${active.label} needs your input`;
+    const title = active.kind === "permission" ? `${active.label} needs permission` : q ? `${active.label} is asking`
+      : waiting(active) ? `${active.label} needs your input` : `${active.label} has this open in its terminal`;
     const titleRow = cardTitle(t, title, this.cardFolded, q?.question.at(-1), (_e, cx) => this.toggle(cx));
     if (this.cardFolded) return v_flex().flex_none().w_full().max_w(COLUMN).px(10).py(8).rounded(12).border_1().border_color(t.blocked).bg(t.surface).child(titleRow);
     const key = (id, label, k) => keyButton(t, id, label, (_e, cx) => k === "terminal" ? switchTo("terminal", active ? sessionOf(active) : "") : this.press(k, cx));
@@ -307,9 +328,17 @@ export class QuestionCard {
             .children(q.preview.text.map(line => div().flex_none().min_h(16).whitespace_nowrap().child(line || " "))))
           .when(q.preview.hidden > 0, el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${q.preview.hidden} more line${q.preview.hidden === 1 ? "" : "s"} hidden: open the terminal to read them`))))))
         .when(q.more, el => el.child(div().text_size(11.5).text_color(t.dim).child("More choices below: use ↓ or open the terminal."))))
-      .when(!q, el => el.child(div().max_h(220).overflow_y_scrollbar().px(10).py(8).rounded(8).bg(t.background)
+      // A box's lines keep their columns (a picker's table, a console's output): they scroll sideways rather than wrap. A scrolling area
+      // needs a height of its own.
+      .when(!q && Boolean(this.screen && active.harness.prompt?.boxed), el => {
+        const lines = promptLines(active.harness, this.screen);
+        return el.child(v_flex().id("prompt-lines").flex_none().w_full().h(Math.min(220, lines.length * 17 + 18)).overflow_scrollbar().px(10).py(8).rounded(8).bg(t.background)
+          .font_family(mono()).text_size(12).text_color(t.muted)
+          .children(lines.map(line => div().flex_none().h(17).whitespace_nowrap().child(line))));
+      })
+      .when(!q && !(this.screen && active.harness.prompt?.boxed), el => el.child(div().max_h(220).overflow_y_scrollbar().px(10).py(8).rounded(8).bg(t.background)
         .font_family(mono()).text_size(12).text_color(t.muted)
-        .child(this.screen ? this.screen.split("\n").filter(l => l.trim()).slice(-12).join("\n") : "Open the terminal to review the request.")))
+        .child(this.screen ? promptLines(active.harness, this.screen).join("\n") : "Open the terminal to review the request.")))
       .child(h_flex().gap(6).flex_wrap()
         .when(!q || q.more || Boolean(q.preview), el => el.child(key("k-up", "↑", "up")).child(key("k-down", "↓", "down")))
         .when(!q, el => el.child(key("k-enter", "Enter", "enter")))
@@ -320,8 +349,10 @@ export class QuestionCard {
   }
 
   read(cx, t) {
-    // Reads the agent's screen for a question while it works or is blocked (Pi asks while working).
-    if (t.status !== "blocked" && t.status !== "working") {
+    // Reads the agent's screen for a question while it works or is blocked (Pi asks while working). An agent that draws its prompts in a
+    // box is read while idle too, right after a command run from the chat (lookAgain) and for as long as its box shows: a picker a
+    // command opens isn't reported as blocked.
+    if (!waiting(t) && !(t.harness.prompt?.boxed && (Date.now() < (this.lookUntil ?? 0) || this.choices || this.unread))) {
       if (this.screen) { this.screen = ""; this.choices = null; this.unread = false; cx.notify(); }
       return;
     }
@@ -330,12 +361,18 @@ export class QuestionCard {
     cx.spawn(async cx => {
       try {
         const text = (await readPrompt(t)) ?? "";
-        if (text !== this.screen) {
-          this.screen = text; this.choices = parsePrompt(t.harness, text);
+        const asked = !t.harness.prompt?.boxed || t.status === "blocked";
+        if (text !== this.screen || asked !== this.asked) {
+          this.screen = text; this.asked = asked;
+          // A boxed dialog is a question when its agent says it waits on one: a picker's rows and a console's lines aren't choices.
+          this.choices = asked ? parsePrompt(t.harness, text) : null;
           this.showPreview(cx, t);
-          this.unread = !this.choices && looksLikePrompt(text);
+          this.unread = !this.choices && looksLikePrompt(text, t.harness);
           this.syncRowBox();
           this.readStep(cx, t);
+          // A card that comes or changes takes room from the list: a list at its newest message stays there.
+          const shown = this.choices?.sig ?? (this.unread ? "lines" : "");
+          if (shown !== this.shownSig) { this.shownSig = shown; if (this.host.list.following) this.host.list.follow(); }
           cx.notify();
         }
       } finally {

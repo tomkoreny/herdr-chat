@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { parseChoices, parsePrompt, keysFor, looksLikePrompt, typedAnswer, previewKey, fullPreview, promptText } from "../mods/herdr-chat/model/prompts.js";
+import { parseChoices, parsePrompt, keysFor, looksLikePrompt, promptLines, typedAnswer, previewKey, fullPreview, promptText } from "../mods/herdr-chat/model/prompts.js";
 import claudeCode from "../mods/herdr-chat/harnesses/claude-code.js";
 import codex from "../mods/herdr-chat/harnesses/codex.js";
 import pi from "../mods/herdr-chat/harnesses/pi.js";
@@ -179,5 +179,34 @@ check("a wide terminal's padding doesn't push a long form's top past the 4000 ch
   wide.trim().length > 4000 && !wide.trim().slice(-4000).includes("╭─ Ask ─") && promptText(wide).length <= 4000 && promptText(wide).includes("╭─ Ask ─"));
 const pictured = readFileSync(new URL("fixtures/prompts/omp-picture.txt", import.meta.url), "utf8");
 check("a picture's cells don't fill the characters judged: they read as one word a line", !/\u{10EEEE}/u.test(promptText(pictured)) && promptText(pictured).includes("[picture]"));
+
+// OMP 19.2's dialogs, as `hc read` gave them: each in a box, with the keys it takes at its foot.
+const shown = name => promptText(readFileSync(new URL(`fixtures/prompts/${name}.txt`, import.meta.url), "utf8"));
+const approval = parsePrompt(omp, shown("omp19-approval"));
+check("OMP: a tool approval is a question with its choices, the one under the cursor selected",
+  labels(approval) === "Approve,Approve bash for this session,Deny" && approval.options.map(o => o.selected).join() === "true,false,false");
+check("OMP: it asks with its title, the command above it", approval?.question.at(-1) === "Allow tool: bash" && approval.question[0] === 'Command: read -p "name? " x; echo "hi $x"');
+check("OMP: a choice is reached with arrows from the cursor and Enter", keysFor(omp, approval, 2).join() === "down,down,enter");
+check("OMP: an approval takes a typed message (it denies and steers)", approval?.takesText === true);
+const confirm = parsePrompt(omp, shown("omp19-confirm"));
+check("OMP: a confirmation is Yes and No under its title and what it says",
+  labels(confirm) === "Yes,No" && confirm.options[0].selected && confirm.question.join("|") === "This exits plan mode without approving a plan.|Exit plan mode?");
+check("OMP: Enter answers a confirmation, so a typed message isn't for it", confirm?.takesText === false);
+const review = parsePrompt(omp, shown("omp19-plan-review"));
+check("OMP: a plan's review, its top cut off by the screen's end, keeps its choices and not its model slider",
+  labels(review) === "Approve and execute,Approve and compact context,Approve and keep context (~29k / 500k),Save" && review.question[0] === "Plan mode - next step" && review.takesText === false);
+const console19 = shown("omp19-console");
+check("OMP: a console waiting for input has no choices but is a prompt, which other agents' footers don't make it",
+  parsePrompt(omp, console19) === null && looksLikePrompt(console19, omp) && !looksLikePrompt(console19));
+const consoleLines = promptLines(omp, console19);
+check("OMP: it shows as its box's lines, without the frame",
+  consoleLines.length === 2 && consoleLines[0].includes('Console read -p "name? " x') && consoleLines[1].endsWith("force-kill · input forwarded to PTY") && !consoleLines.join("").includes("│"));
+check("OMP: the clock ticking under a box doesn't make it another prompt",
+  promptLines(omp, `${console19}\n ⠙ 6s · GPT`).join("\n") === promptLines(omp, `${console19}\n ⠹ 7s · GPT`).join("\n"));
+const idle19 = shown("omp19-idle");
+check("OMP: an idle screen that ends after a tool call's box is no prompt", parsePrompt(omp, idle19) === null && !looksLikePrompt(idle19, omp));
+const picker = ["╭─ Switch Model ───────╮", "│  > search            │", "│                      │", "│ ❯ gpt-small      57  │", "│   opus-large     59  │", "│ ↑/↓ models · ⏎ use · ⎋ close │", "╰──────────────────────╯", "❯", " idle · model"].join("\n");
+check("OMP: a picker a command opened looks like a prompt", looksLikePrompt(picker, omp));
+check("a box means nothing for an agent that doesn't draw its prompts in one", parsePrompt(claudeCode, shown("omp19-confirm")) === null);
 
 process.exit(failed ? 1 : 0);

@@ -1,0 +1,63 @@
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ Warning: Fallback: openai-codex/gpt-6.2-astra:xhigh -> anthropic/claude-opus-5-5:xhigh
+ Advisor request failed: Codex error event: Codex is at capacity, please try again later
+ (code=turn_rate_limit_exceeded) retry-after-ms=376000
+
+ You selected Blue.
+
+ Fallback succeeded on anthropic/claude-opus-5-5:xhigh
+
+
+ Call the bash tool once with pty set to true and this exact command: read -p "name? " x; echo "hi $x"   Then reply
+ with the single word done.
+
+
+╭─── Prompting for name ───────────────────────────────────────────────────────────────────────────────────────────────╮
+│   read -p name?  x                                                                                                   │
+│   print(f"hi {x}")                                                                                                   │
+├─── Output ───────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Tom                                                                                                                  │
+│ name? name? name? hi Tom                                                                                             │
+╰───  1m23s/5m ───────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ done
+
+ Plan mode enabled. Plan file: local://PLAN.md
+
+
+ Plan: add a file NOTES.md containing the single line hello. Ask no questions and explore nothing; propose the plan
+ immediately.
+
+
+ I'll write the plan file to local://add-notes-plan.md first, since the proposal depends on it existing. I could batch
+ both calls, but to be safe I'll keep them sequential.
+
+╭───  Write:  local://add-notes-plan.md · 12 lines ──────────────────────────────────────────────────────────────────╮
+│   1 # Add NOTES.md                                                                                                   │
+│   2                                                                                                                  │
+│   3 ## Context                                                                                                       │
+│   4 The user wants a new file `NOTES.md` that contains the single line `hello`. Nothing else changes.                │
+│   5                                                                                                                  │
+│   6 ## Approach                                                                                                      │
+│ … 6 more lines ⟨Ctrl+O: Expand⟩                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─── Proposing plan for approval ──────────────────────────────────────────────────────────────────────────────────────╮
+│   propose add-notes                                                                                                  │
+│                                                                                                                     │
+│ Propose add-notes                                                                                                    │
+│ Plan ready for review.                                                                                               │
+╰───  11ms/5m ────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ Plan mode paused.
+
+
+
+
+
+
+
+
+❯
+ 󰵗 · 󰪟 GPT-6.2 Sol  ·  Plan  ·  hiso/home/hiso-omp-probe ·  4.6%/500K 󰁨 · 󰙺 0.32 +  0.09

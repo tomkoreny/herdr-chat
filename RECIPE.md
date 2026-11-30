@@ -111,6 +111,19 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
   and what's read back is read again when it predates them. OMP 18.22 and 19 take the same keys.
   A message sent from the reply box while a form waits is sent in place of an answer (Esc first,
   so it isn't typed into the form). On Windows the card shows the screen's last lines instead.
+- **OMP's other prompts:** OMP draws them in a box, and the card reads the box off the screen
+  (`prompt.boxed`). While OMP says it waits on a choice (a tool approval, a confirmation, a plan's
+  review, an extension's list), the card lists the box's choices under its title and what it says,
+  and a click moves the cursor there and presses Enter. A box without choices shows as its own
+  lines, with key buttons: a text box; a console waiting for input (`bash` with `pty`), which OMP
+  reports as working; and a picker a command run from the chat opened (`/settings`, `/resume`,
+  `/tree`, `/model`), which OMP doesn't report at all, so an idle OMP's screen is read after such a
+  command and for as long as the box stays. A message from the reply box isn't typed into a list
+  of choices or a picker, where Enter picks the row under the cursor whatever was typed ("wait,
+  not yet" answered a confirmation with Yes, on OMP 19.2): it stays in the reply box, and the line
+  under the box says why. An approval takes it (OMP denies the call and reads the message), and so
+  does a console, whose program gets it. A login that waits for the browser shows nothing: OMP
+  reports no wait for it.
 - **Skills and commands:** typing `/` (also `$` on Codex, `@` on OpenCode) opens the agent's
   skills, a list that scrolls with the wheel or ↑↓: ↑↓ choose, Enter or Tab insert, Esc closes. OMP
   lists all its slash commands instead, as its RPC mode reports them (`omp --mode rpc --no-session`,
@@ -244,7 +257,10 @@ agent is doing right now in `<session>/__live.json` beside its log (see Adding a
   records (model usage) name that end in `activeLeafId` without moving it.
 - **Adding an agent:** a `harnesses/<id>.js` adapter listed in `harnesses/index.js`, and a
   `readers/<id>.py` registering `READERS["<id>"]` listed in `readers/manifest.json` before
-  `main.py`. `tests/harnesses.mjs` checks that agent names stay inside `harnesses/`. A reader can
+  `main.py`. `tests/harnesses.mjs` checks that agent names stay inside `harnesses/`. An adapter's
+  `prompt` says how the agent's questions are read off its screen (`byNumber`, `columns`, `notes`),
+  or that its form comes from its log (`form: "log"`) and its other prompts are dialogs in a box
+  (`boxed`: a rounded frame, rules between its sections, its keys named at its foot). A reader can
   set `state["status"]` for the status line: `model` (or `inferredModel` until one is logged),
   `effort` with the `level` in force, `context` (None when unknown) and `cost`. The chat keeps the
   latest of each and adds up each read's `cost`. OMP's reader follows OMP's own rules: the default
@@ -287,6 +303,8 @@ agent is doing right now in `<session>/__live.json` beside its log (see Adding a
 - A question with choices shows as a card, and answering it in the chat answers it in the terminal.
 - An OMP ask form shows whole in the card, and Submit there submits it in the terminal with the
   answers the card shows (OMP 18.22 or 19).
+- An OMP approval or confirmation shows as a card with its choices, a click there answers it in
+  the terminal, and a message sent while a confirmation shows stays in the reply box.
 - A mermaid block shows as a diagram in the theme's colours.
 - A picture in an agent's reply shows in it, from this machine or another.
 - On OMP, `/` lists its commands, `/effort ` offers its levels, and picking a model in the status

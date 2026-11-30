@@ -7,6 +7,15 @@ const CHAT_ROW = /^chat about this$/i;
 const STEP_ROW = /\bsubmit\s*→?\s*$/i;
 const CUT_STEP_ROW = /^\s*←\s.*[□☐■☑☒]/;
 const REVIEW_TITLE = /^\s*review your answers\s*$/i;
+// A harness that draws its prompts in a box (`prompt.boxed`): the box's frame, a tool call's box (which is no prompt), a key named with
+// what it does, a row under the cursor, and how a choice's label starts.
+const BOX_TOP = /^\s*╭─/;
+const BOX_BOTTOM = /^\s*╰─+╯?$/;
+const BOX_RULE = /^\s*├[─┬┴┼]+┤?$/;
+const TOOL_BOX = /^\s*╭─{2,}\s/;
+const KEY_HINT = /↑\/↓|(?:⏎|⎋|␣|\bEsc\b|\bEnter\b|[\uE000-\uF8FF]|[\u{F0000}-\u{FFFFD}])[:\s]\s*(?:to\s+)?(?:navigate|select|choose|confirm|cancel|close|deny|change|switch|submit|next|force-kill)\b/iu;
+const CURSOR_ROW = /^(\s*)(?:[❯›>▸➤→]|[\uE000-\uF8FF]|[\u{F0000}-\u{FFFFD}])\s(\S.*)$/u;
+const CHOICE = /^[\p{L}\p{N}"'`(\[]/u;
 
 export function promptText(screen) {
   // A screen's end as prompts are judged on: its lines with a picture's cells (kitty's placeholder characters, several to a cell) as one word, without the
@@ -50,8 +59,72 @@ function findFooter(lines, end) {
   return -1;
 }
 
-export function looksLikePrompt(screen) {
-  // Whether the screen ends like a prompt, even one whose choices can't be read.
+function boxOf(screen) {
+  // The dialog a boxed harness has open at the end of its screen: its title, its lines without the frame, in the sections its rules divide
+  // them into, and the key hints at its foot ("" when it ends on none; `keyed` says whether any line names a key). Null when the screen
+  // ends on no box, or on a tool call's. A box whose top the screen's end cut off is read without a title.
+  const lines = screen.replace(/\u00a0/g, " ").split("\n").filter(l => !l.startsWith("[hc]")).map(l => l.replace(/\s+$/, ""));
+  let bottom = lines.length - 1;
+  for (let after = 0; bottom >= 0 && !BOX_BOTTOM.test(lines[bottom]); bottom--) if (lines[bottom] && ++after > 4) return null;
+  if (bottom < 0) return null;
+  let top = bottom - 1;
+  while (top >= 0 && !BOX_TOP.test(lines[top]) && /^\s*[│├]/.test(lines[top])) top--;
+  const titled = top >= 0 && BOX_TOP.test(lines[top]);
+  if (titled ? TOOL_BOX.test(lines[top]) : top > 0) return null;
+  const sections = [[]];
+  for (const l of lines.slice(top + 1, bottom)) {
+    if (BOX_RULE.test(l)) sections.push([]);
+    else sections.at(-1).push(l.replace(/^\s*│ ?/, "").replace(/\s*│$/, ""));
+  }
+  const keyed = sections.some(s => s.some(l => KEY_HINT.test(l)));
+  const foot = sections.at(-1);
+  let last = foot.length - 1;
+  while (last >= 0 && !foot[last].trim()) last--;
+  const hints = last >= 0 && KEY_HINT.test(foot[last]) ? foot[last].trim() : "";
+  if (hints) {
+    foot.length = last;
+    if (sections.length > 1 && !foot.some(l => l.trim())) sections.pop();
+  }
+  return { title: titled ? /^\s*╭─\s(.+?)\s─/.exec(lines[top])?.[1] ?? "" : "", sections, hints, keyed };
+}
+
+function parseBoxed(screen) {
+  // A boxed harness's dialog as a question with its choices: the rows that end its last section, one of them under the cursor. Null for a
+  // box without key hints at its foot or without such rows (a console, a text box, a picker's table), and for the form the harness logs
+  // (`Ask`), which the card draws from the log. `takesText`: whether the dialog takes what's typed (an approval, which a message denies);
+  // in the others Enter picks the row under the cursor, whatever was typed.
+  const box = boxOf(screen);
+  if (!box?.hints || box.title === "Ask") return null;
+  const rows = box.sections.at(-1);
+  for (let y = rows.length - 1; y >= 0; y--) {
+    const cursor = CURSOR_ROW.exec(rows[y]);
+    if (!cursor || !CHOICE.test(cursor[2])) continue;
+    const indent = " ".repeat(cursor[1].length + 2);
+    const choice = l => l.startsWith(indent) && CHOICE.test(l.slice(indent.length));
+    let from = y, to = y;
+    while (from > 0 && choice(rows[from - 1])) from--;
+    while (to < rows.length - 1 && choice(rows[to + 1])) to++;
+    if (from === to) continue;
+    const options = rows.slice(from, to + 1).map((l, i) => ({ n: i + 1, label: (from + i === y ? cursor[2] : l).trim(), desc: [], selected: from + i === y }));
+    const above = rows.slice(0, from).map(l => l.trim()).filter(Boolean).slice(-8);
+    const question = [...above.slice(box.title ? 0 : 1), box.title || above[0] || ""];
+    return { question, tabs: null, steps: [], review: null, options, multi: false, more: false, preview: null,
+      takesText: /\btype to deny\b/i.test(box.hints), sig: JSON.stringify([question, options.map(o => o.label)]) };
+  }
+  return null;
+}
+
+export function promptLines(harness, screen) {
+  // The lines a prompt that can't be read as choices is shown as, and compared by: its box's own, without the frame, where its harness
+  // draws one (a clock ticking under the box changes nothing), else the screen's last ones.
+  const box = harness?.prompt?.boxed ? boxOf(screen) : null;
+  return (box ? [box.title, ...box.sections.flat(), box.hints] : screen.split("\n")).filter(l => l.trim()).slice(-12);
+}
+
+export function looksLikePrompt(screen, harness) {
+  // Whether the screen ends like a prompt, even one whose choices can't be read: on a footer of key hints, or, for a harness that draws
+  // its prompts in a box, on a box that names its keys (a console waiting for input, a picker a command opened).
+  if (harness?.prompt?.boxed && boxOf(screen)?.keyed) return true;
   const lines = screenLines(screen);
   let end = lines.length - 1;
   while (end >= 0 && !lines[end].trim()) end--;
@@ -70,9 +143,10 @@ export function fullPreview(harness, screen, shown) {
 }
 
 export function parsePrompt(harness, screen) {
-  // The prompt on an agent's screen, read the way its harness draws it. None for a harness whose form comes from its log (OMP's ask, see
-  // ask-form.js): its other prompts show as the screen's last lines.
-  return harness?.prompt?.form === "log" ? null : parseChoices(screen, harness?.prompt ?? {});
+  // The prompt on an agent's screen, read the way its harness draws it. A harness whose form comes from its log (OMP's ask, see
+  // ask-form.js) has only its boxed dialogs read (an approval, a confirmation, a plan's review): what else it shows, shows as lines.
+  const how = harness?.prompt ?? {};
+  return how.form === "log" ? (how.boxed ? parseBoxed(screen) : null) : parseChoices(screen, how);
 }
 
 export function keysFor(harness, prompt, index) {
