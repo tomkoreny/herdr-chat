@@ -160,7 +160,8 @@ def omp_status(o, log=""):
     `dismissed` or `revealed`), the ask call that waits for an answer (`ask`, see omp_ask; None once its
     result, the person's message or a later reply ends the wait), the tool call that waits for the
     person's leave (`approval`: its id, its `tool` and `what` it would run, a bash call's command or
-    else the call's arguments; None once OMP logs how it was resolved) and the plan put up for review
+    else the call's arguments; None once OMP logs how it was resolved, or at the next reply or message
+    of the person, since an OMP that died asking logs no resolution) and the plan put up for review
     (`plan`, see omp_plan; None once the person writes or plan mode ends). `log` is the session's log."""
     m, kind, seen = o.get("message") or {}, o.get("type"), {}
     if kind == "model_change" and o.get("model"):
@@ -195,6 +196,7 @@ def omp_status(o, log=""):
         calls = [c for c in m.get("content") or [] if isinstance(c, dict) and c.get("type") == "toolCall" and c.get("name") == "ask"] if m.get("role") == "assistant" else []
         if calls: seen["ask"] = omp_ask(calls[-1])
         elif m.get("role") in ("assistant", "user") or m.get("toolName") == "ask": seen["ask"] = None
+        if m.get("role") in ("assistant", "user"): seen["approval"] = None
         if m.get("role") == "user": seen["plan"] = None
         elif m.get("role") == "toolResult":
             plan = omp_plan(m, log)

@@ -52,7 +52,7 @@ write([
 first = read()
 check("a fresh read reports the default role's model (not the advisor's), the level chosen and the one in force, the context as OMP counts it "
       "(less the provider's orchestration, not from an aborted reply), and what the replies cost (not side work like titles)",
-      status(first), {"model": "anthropic/claude-opus-5-5", "localModel": "", "level": "high", "effort": "auto", "inferredModel": "anthropic/claude-opus-5-5", "context": 1000, "cost": 0.375, "ask": None, "plan": None})
+      status(first), {"model": "anthropic/claude-opus-5-5", "localModel": "", "level": "high", "effort": "auto", "inferredModel": "anthropic/claude-opus-5-5", "context": 1000, "cost": 0.375, "ask": None, "approval": None, "plan": None})
 check("and starts the chat over", ("RESET", []) in first, True)
 offset = next(int(f[0]) for tag, f in first if tag == "OFFSET")
 leaf = next(f[0] for tag, f in first if tag == "LEAF")
@@ -65,7 +65,7 @@ write([
 ], "a")
 more = read(offset, leaf)
 check("a later read reports only what it saw: the switch, the context the provider counted, and its own cost",
-      status(more), {"model": "openai-codex/gpt-5.5", "localModel": "", "inferredModel": "openai-codex/gpt-5.5", "context": 2100, "cost": 0.5, "ask": None, "plan": None})
+      status(more), {"model": "openai-codex/gpt-5.5", "localModel": "", "inferredModel": "openai-codex/gpt-5.5", "context": 2100, "cost": 0.5, "ask": None, "approval": None, "plan": None})
 check("without starting over", ("RESET", []) in more, False)
 offset = next(int(f[0]) for tag, f in more if tag == "OFFSET")
 check("a read with nothing new reports no status", status(read(offset, "b3")), None)
@@ -129,7 +129,7 @@ check("the call's result ends the wait", status(answered), {"ask": None})
 offset = next(int(f[0]) for tag, f in answered if tag == "OFFSET")
 write([asking("q3", "q2", "ask2", ship), {"type": "message", "id": "q4", "parentId": "q3", "message": {"role": "user", "content": said("never mind")}}], "a")
 skipped = read(offset, "q2")
-check("as does a message the person sends instead of answering", status(skipped), {"ask": None, "plan": None})
+check("as does a message the person sends instead of answering", status(skipped), {"ask": None, "approval": None, "plan": None})
 offset = next(int(f[0]) for tag, f in skipped if tag == "OFFSET")
 questions = [{"id": "db", "question": "Which?", "options": [{"label": "SQLite"}]}]
 write([asking("q5", "q4", "ask3", {"i": "Asking", "questions": questions})], "a")
@@ -137,7 +137,7 @@ older = read(offset, "q4")
 check("a call in the older shape is passed on with its questions", status(older)["ask"], {"id": "ask3", "questions": questions})
 offset = next(int(f[0]) for tag, f in older if tag == "OFFSET")
 write([asking("q6", "q5", "ask4", {"i": "Asking"})], "a")
-check("a call with nothing to ask waits on nothing", status(read(offset, "q5")), {"ask": None})
+check("a call with nothing to ask waits on nothing", status(read(offset, "q5")), {"ask": None, "approval": None})
 
 def custom(id, parent, kind, data):
     return {"type": "custom", "customType": kind, "id": id, "parentId": parent, "data": data}
@@ -163,6 +163,9 @@ write([{"type": "mode_change", "id": "p7", "parentId": "p6", "mode": "none", "da
 check("until plan mode ends", status(read())["plan"], None)
 write([proposed("p8", "p7", {"wallTimeMs": 3})], "a")
 check("a result that proposes nothing puts up no plan", status(read())["plan"], None)
+write([custom("p9", "p8", "tool_approval_requested", {"toolCallId": "run3", "toolName": "bash", "approvalMode": "always-ask"}),
+       {"type": "message", "id": "p10", "parentId": "p9", "message": {"role": "user", "content": said("carry on")}}], "a")
+check("a call an OMP that died was asking about, which no entry resolves, stops waiting at the person's next message", status(read())["approval"], None)
 
 import time
 from datetime import datetime, timezone

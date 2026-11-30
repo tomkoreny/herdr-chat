@@ -326,7 +326,8 @@ to try the mod in (see Notes for building it).
   ask call waiting for an answer: its id and its form's HTML; None once its result, the person's
   message or a later reply ends the wait), `approval` (the call OMP asks leave for, from its
   `tool_approval_requested` entry: its id, tool and what it would run; None at
-  `tool_approval_resolved`; the adapter's `prompt.approve` is the key that approves it), `plan`
+  `tool_approval_resolved`, and at the next reply or message of the person, since an OMP that died
+  asking logs no resolution; the adapter's `prompt.approve` is the key that approves it), `plan`
   (the plan a `propose` result puts up for review: its title and its file's text; None once the
   person writes or plan mode ends) and, on
   every read, `agents`: the subagents in their own logs (`<session>/<id>.jsonl`, not OMP's `__` side
