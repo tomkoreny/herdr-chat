@@ -1,11 +1,13 @@
 import { View, div, image } from "gpui-kit";
 import { set_theme, v_flex, h_flex } from "gpui-base";
 import { panes, focused, props, hc, theme, shared, checking, layout, window as appWindow } from "herdr";
+import * as app from "herdr";
 import { switchTo, showView, preferredView, sessionOf, chatKey } from "./common.js";
 import { target, inputBox, interruptAgent, tellSeen } from "./terminal.js";
 import { SeenTurns, chatOnScreen } from "./model/seen.js";
 import { keyRows, splitCode, splitPictures, withCopyRows, stepRows, stepText, withoutRetracted } from "./model/transcript.js";
 import { hash } from "./model/hash.js";
+import { Said } from "./model/said.js";
 import { dimmedHighlight } from "./model/highlight.js";
 import { pictureFor, picturesChanged } from "./images.js";
 import { row } from "./ui/rows.js";
@@ -39,6 +41,10 @@ export default class HerdrChat extends View {
   }
 
   initInner(cx) {
+    // Commands from the palette and from keys (mod.json's `palette`, keys.json's `herdr-chat:<command>`) reach the copy that is shown.
+    if (!checking() && typeof app.nextCommand === "function") cx.spawn(async cx => {
+      try { for (;;) this.command(await app.nextCommand(), cx); } catch {}
+    });
     if (isHeader(props())) { this.asHeader = true; this.hovered = false; return; }
     this.list = new ChatList();
     this.reader = new SessionReader(this);
@@ -47,11 +53,15 @@ export default class HerdrChat extends View {
     this.width = 900; this.height = 800; this.zoom = 1; this.rootPx = 0; this.rootHeightPx = 0; this.hudFolded = false;
     this.visit = shared("herdr-chat.visit");
     this.seen = new SeenTurns();
+    this.said = new Said();
     // `herdr-app check` (the Nix build runs it) loads the mod for real: no reads, timers or theme changes then.
     if (checking()) return;
     this.refresh(cx);
-    cx.timer.every(1500, cx => inputHighlight(cx));
+    cx.timer.every(1500, cx => { if (this.watched()) inputHighlight(cx); });
     cx.timer.every(100, cx => {
+      // Nothing is read, typed or drawn for a window nobody sees: what changed meanwhile is caught up with when it's back.
+      if (!this.watched()) return;
+      this.reader.catchUp(cx);
       this.applyView();
       this.composer.mirrorOnSwitch(cx);
       const t = target();
@@ -59,10 +69,12 @@ export default class HerdrChat extends View {
       this.reader.noticeAgents(cx);
       this.composer.previewsFor(t, this.reader.session.messages, cx);
       this.composer.menu.warm(t, this.reader.session.path, cx);
-      this.card.notice(cx, t, this.reader.session.status?.ask);
+      this.card.notice(cx, t, this.reader.session.status);
       if (t) this.card.showPreview(cx, t);
       this.noticeVisit();
       this.noticeSeen(t);
+      const said = this.said.shown(this.key);
+      if (said !== this.saidShown) { this.saidShown = said; cx.notify(); }
       const cue = this.reader.readCue();
       if (cue !== this.shownCue) { this.shownCue = cue; cx.notify(); }
       if (picturesChanged() !== this.picturesSeen) { this.picturesSeen = picturesChanged(); cx.notify(); }
@@ -76,8 +88,30 @@ export default class HerdrChat extends View {
   }
 
   get key() { return this.reader?.key ?? ""; }
+  // The reader's word on the conversation (opening, waiting, slow to answer). What's set here is said to the person about what they
+  // did, and stays for a while whatever is read meanwhile (model/said.js).
   get note() { return this.reader?.session.note ?? ""; }
-  set note(text) { if (this.reader) this.reader.session.note = text; }
+  set note(text) {
+    this.said?.say(this.key, text);
+    if (text && this.list?.following) this.list.follow();
+  }
+
+  watched() {
+    // Whether the app's window is on screen, as Herdr says (0.1.18 and newer; before that it's taken to be).
+    return appWindow()?.visible !== false;
+  }
+
+  command(name, cx) {
+    // "chat" and "terminal" show that view of the agent in front; "reply" puts the keyboard in the reply box, "quote" what was last
+    // copied at its top, as a quote; "stop" stops the agent.
+    const t = target(), own = name === "reply" || name === "quote";
+    if (name === "chat" || name === "terminal" || (own && this.asHeader)) { if (t) switchTo(name === "terminal" ? "terminal" : "chat", sessionOf(t)); }
+    else if (this.asHeader) return;
+    else if (name === "reply") this.composer.focus();
+    else if (name === "quote") this.composer.quoteCopied(cx);
+    else if (name === "stop") this.stop(cx);
+    cx.notify();
+  }
 
   refresh(cx) {
     // Switches to the selected agent's session and reads it, and its screen for a question.
@@ -245,7 +279,9 @@ export default class HerdrChat extends View {
         return pics.map(p => p.kind === "picture" ? { ...p, owner: hash(m.text.slice(0, base + p.end)) } : { ...r, text: p.text });
       });
     });
-    if (this.note) rows.push({ kind: "note", text: this.note });
+    const said = this.said.shown(this.key);
+    if (said) rows.push({ kind: "note", text: said, warn: true });
+    else if (this.note) rows.push({ kind: "note", text: this.note });
     const empty = rows.length === 0 || (rows.length === 1 && rows[0].kind === "note" && !this.reader.session.messages.length);
     keyRows(rows);
     rows.splice(0, rows.length, ...rows.flatMap(r => r.kind === "tools" && this.reader.session.open[r.key] ? [r, ...stepRows(r)] : [r]));

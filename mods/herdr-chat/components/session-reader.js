@@ -74,9 +74,15 @@ function peersOf(t, all = agentTargets()) {
   return all.filter(a => a.app === t.app && a.address !== t.address && a.machine === t.machine).length;
 }
 
+function trace(what) {
+  // Says what is read in the app's log, when `herdr-chat.debug` is set in shared.json (scripts/harness.sh sets it): how often an
+  // agent is asked can't be seen in the chat.
+  if (shared("herdr-chat.debug")) console.log(`[herdr-chat] ${what}`);
+}
+
 export class SessionReader {
   constructor(host) {
-    // The shown conversation and the others kept in memory: read from the agents' logs, here and on other machines, and kept fresh. `host` is the view: its `card` (to read a question when the agent changes) and `list` (to follow new messages).
+    // The shown conversation and the others kept in memory: read from the agents' logs, here and on other machines, and kept fresh. `host` is the view: its `card` (to read a question when the agent changes), `list` (to follow new messages) and `watched()` (whether its window is on screen).
     this.host = host;
     this.session = blankSession();
     this.session.note = "Loading conversation…";
@@ -96,10 +102,12 @@ export class SessionReader {
       if (!first && this.facts.get(key) === now.get(key)) continue;
       if (key === this.key) {
         this.shownChangedAt = at;
-        if (!first) { this.read(cx); this.host.card.read(cx, t); }
-        for (const ms of READ_AFTER) this.dueReads.push({ key, at: at + ms });
+        // An agent that says itself when its logs grow is read for that, not for what herdr reports of it, which comes before the log does.
+        const told = t.remote && this.signal.trusted(t.logMark);
+        if (!first) { if (!told) this.read(cx); this.host.card.read(cx, t); }
+        if (!told) for (const ms of READ_AFTER) this.dueReads.push({ key, at: at + ms });
       } else if (!first) {
-        for (const ms of READ_AFTER) this.dueReads.push({ machine: t.machine, at: at + ms });
+        for (const ms of READ_AFTER) this.dueReads.push({ warm: key, at: at + ms });
       }
     }
     this.facts = now;
@@ -109,7 +117,9 @@ export class SessionReader {
     const mark = shown?.remote ? shown.logMark : null;
     const markRead = shown?.remote ? this.signal.due(mark, at) : null;
     if (markRead != null) this.dueReads.push({ key: this.key, at: markRead });
-    const due = quietRead(shown, this.session.status, at - Math.max(this.shownChangedAt ?? 0, this.quietReadAt ?? 0), this.signal.trusted(mark), at - (this.session.readAt || 0));
+    // The read for good measure counts from the last one begun, and waits its turn again when one for a new mark is due this moment.
+    const logSince = markRead != null ? 0 : at - Math.max(this.session.readAt || 0, this.lastRead || 0);
+    const due = quietRead(shown, this.session.status, at - Math.max(this.shownChangedAt ?? 0, this.quietReadAt ?? 0), this.signal.trusted(mark), logSince);
     if (due) {
       this.quietReadAt = at;
       if (due.log) this.read(cx);
@@ -119,8 +129,8 @@ export class SessionReader {
     if (!ready.length) return;
     this.dueReads = this.dueReads.filter(d => d.at > at);
     if (ready.some(d => d.key !== undefined && d.key === this.key)) this.read(cx);
-    const machines = new Set(ready.filter(d => d.key === undefined).map(d => d.machine));
-    if (machines.size) this.warm(cx, machines);
+    const changed = new Set(ready.filter(d => d.warm !== undefined).map(d => d.warm));
+    if (changed.size) this.warm(cx, changed);
   }
 
   readLive(cx) {
@@ -190,6 +200,7 @@ export class SessionReader {
     if (this.reading === key) { this.dirty = true; return; }
     const token = this.readSeq = (this.readSeq ?? 0) + 1;
     this.reading = key; this.dirty = false; this.lastRead = Date.now();
+    trace(`read ${t.address} mark=${t.logMark} signal=${t.remote && this.signal.trusted(t.logMark)}`);
     this.readStartedAt = Date.now(); this.readStaleFor = Date.now() - (this.session.readAt || 0);
     const mine = () => this.key === key && this.readSeq === token;
     cx.spawn(async cx => {
@@ -259,9 +270,20 @@ export class SessionReader {
         try { changed = await (this.folderWatch = watchFolder(dir)); } catch { return; }
         if (this.watchToken !== token) return;
         if (!changed.length) { await cx.sleep(1000); if (this.watchToken !== token) return; }
-        if (!changed.length || changed.some(p => p === dir || /\.jsonl$/i.test(p))) this.read(cx);
+        if (!changed.length || changed.some(p => p === dir || /\.jsonl$/i.test(p))) {
+          // A log that grows behind a hidden window is read once the window is back (the view asks then: catchUp).
+          if (this.host.watched()) this.read(cx);
+          else this.missed = true;
+        }
       }
     });
+  }
+
+  catchUp(cx) {
+    // Reads the log that changed while the window was hidden.
+    if (!this.missed) return;
+    this.missed = false;
+    this.read(cx);
   }
 
   rememberPath(id, path, hint) {
@@ -276,10 +298,11 @@ export class SessionReader {
     setShared(PATHS_KEY, all);
   }
 
-  warm(cx, machines) {
-    // Reads every other agent's session in the background (those on `machines`, or all), so switching to one shows it at once.
+  warm(cx, keys) {
+    // Reads other agents' sessions in the background, so switching to one shows it at once: all of them, or those whose `keys` are
+    // given (the agents herdr reported a change in: one agent's news is no reason to read every session on its machine).
     if (this.warming) {
-      this.warmNext = machines && this.warmNext !== 'all' ? new Set([...(this.warmNext ?? []), ...machines]) : 'all';
+      this.warmNext = keys && this.warmNext !== 'all' ? new Set([...(this.warmNext ?? []), ...keys]) : 'all';
       return;
     }
     this.warming = true;
@@ -289,7 +312,7 @@ export class SessionReader {
         for (const t of all) {
           const key = chatKey(t);
           live.add(key);
-          if (key === this.key || !t.pid || (machines && !machines.has(t.machine))) continue;
+          if (key === this.key || !t.pid || (keys && !keys.has(key))) continue;
           const s = this.sessions.get(key);
           const known = s ? null : (shared(PATHS_KEY) ?? {})[sessionOf(t)];
           const at = s ? { path: s.path, hint: s.hint, offset: s.offset, leaf: s.leaf } : { path: known?.path ?? "", hint: known?.hint ?? "", offset: 0, leaf: "" };
@@ -298,6 +321,7 @@ export class SessionReader {
           group.push({ key, t, at, s });
           groups.set(t.machine, group);
         }
+        if (groups.size) trace(`warm ${[...groups.values()].flat().map(x => x.t.address).join(" ")}`);
         await Promise.all([...groups].map(async ([machine, list]) => {
           let outs;
           try { outs = await runReaders(machine, list.map(x => [x.t, x.at])); } catch { return; }

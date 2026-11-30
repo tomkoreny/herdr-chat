@@ -1,5 +1,5 @@
 import { div } from "gpui-kit";
-import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
+import { v_flex, h_flex, Textarea, TextareaState, TextView } from "gpui-base";
 import { switchTo, sessionOf, chatKey } from "../common.js";
 import { onWindows } from "../platform.js";
 import { target, readPrompt, pressKeys, sendMessage, inputBox } from "../terminal.js";
@@ -23,6 +23,12 @@ const IDLE_READ_EVERY = 1500;
 
 const waiting = t => t.status === "blocked" || t.status === "working";
 
+function textHeight(text, line, most) {
+  // The height for `text` in a box that scrolls from `most` on, at `line` a row (a long row counted as the rows it wraps to).
+  const rows = text.split("\n").reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / ROW_CHARS)), 0);
+  return Math.min(most, rows * line + 18);
+}
+
 function stacked(o) {
   // Whether an option's description needs a line of its own.
   return o.desc.length > 0 && o.label.length + o.desc.join(" ").length > ROW_CHARS;
@@ -45,6 +51,7 @@ export class QuestionCard {
     this.host = host;
     this.form = new AskForm(host);
     this.choices = null; this.screen = ""; this.unread = false; this.currentStep = "";
+    this.approval = null; this.plan = null;
     this.cardFold = ""; this.cardFolded = false;
     this.rowInputs = {
       text: TextareaState.new({ placeholder: "Type something…", rows: 1 }),
@@ -61,10 +68,16 @@ export class QuestionCard {
     return Boolean(this.choices || this.unread || this.form.visible(target()));
   }
 
-  notice(cx, t, ask) {
-    // Each tick, with the form the shown session's log says is waiting (the reader's `ask`). A box read off an idle agent's screen is
-    // read again while it shows: herdr reports nothing when it closes.
-    this.form.notice(cx, t, ask);
+  notice(cx, t, status) {
+    // Each tick, with what the shown session's log says waits on the person (the reader's `ask`, `approval` and `plan`). A box read off
+    // an idle agent's screen is read again while it shows: herdr reports nothing when it closes.
+    this.form.notice(cx, t, status?.ask);
+    const approval = status?.approval ?? null, plan = status?.plan ?? null;
+    if (approval?.id !== this.approval?.id || plan?.id !== this.plan?.id) {
+      this.approval = approval; this.plan = plan;
+      if (this.host.list.following) this.host.list.follow();
+      cx.notify();
+    }
     if (t && !waiting(t) && (this.choices || this.unread) && Date.now() - (this.idleReadAt ?? 0) >= IDLE_READ_EVERY) { this.idleReadAt = Date.now(); this.read(cx, t); }
   }
 
@@ -238,9 +251,15 @@ export class QuestionCard {
         if (key !== "esc" && !(await this.stillCurrent(t))) throw new Error("The prompt changed. Review it again before answering.");
         const r = await pressKeys(t, [key]);
         if (r.code !== 0) throw new Error(r.stderr || "Key send failed");
-      } catch (e) { this.host.note = String(e); }
+      } catch (e) { this.host.note = String(e?.message ?? e); }
       finally { this.host.sending = false; cx.notify(); this.lookAgain(cx, t); }
     });
+  }
+
+  approve(id, cx) {
+    // Approves the call the log says waits for leave (`id`), with the harness's key for it.
+    const key = target()?.harness.prompt?.approve;
+    if (key && this.approval?.id === id) this.press(key, cx);
   }
 
   lookAgain(cx, t, command = false) {
@@ -268,6 +287,10 @@ export class QuestionCard {
     if (this.form.settling || this.form.sent) return null;
     const q = active && waiting(active) ? this.choices : null;
     if (active?.status !== "blocked" && !q && !this.unread) return null;
+    // What the log says of a blocked agent's dialog: the call it asks leave for, drawn when the screen's dialog can't be read as choices,
+    // and the plan it put up for review, which the dialog's choices are about.
+    const leave = active.status === "blocked" && !q && active.harness.prompt?.approve ? this.approval : null;
+    const plan = active.status === "blocked" && this.plan?.text ? this.plan : null;
     const fold = q ? JSON.stringify(q.steps.length ? q.steps.map(s => s.label) : q.question) : `screen:${active?.address}`;
     if (fold !== this.cardFold) { this.cardFold = fold; this.cardFolded = false; }
     const title = active.kind === "permission" ? `${active.label} needs permission` : q ? `${active.label} is asking`
@@ -291,6 +314,7 @@ export class QuestionCard {
         .when(q.question.length > 1, el => el.child(div().flex_none().h(Math.min(90, q.question.slice(0, -1).length * 17 + 10)).overflow_y_scrollbar().px(8).py(4).rounded(6).bg(t.background)
           .font_family(mono()).text_size(11).text_color(t.muted).child(q.question.slice(0, -1).join("\n"))))
         .child(div().text_size(13).text_color(t.foreground).child(q.question.at(-1) ?? ""))
+        .when(Boolean(plan), el => el.child(this.planText(t, plan)))
         .when(Boolean(q.review?.warning), el => el.child(div().text_size(11.5).text_color(t.blocked).child(q.review.warning)))
         .child(h_flex().flex_none().w_full().gap(8).items_start()
         .child(v_flex().id("prompt-body").flex_none().when(!q.preview, el => el.w_full()).when(Boolean(q.preview), el => el.w(COLUMN * PREVIEW_OPTIONS)).h(bodyHeight(q)).overflow_y_scrollbar().gap(6)
@@ -328,24 +352,41 @@ export class QuestionCard {
             .children(q.preview.text.map(line => div().flex_none().min_h(16).whitespace_nowrap().child(line || " "))))
           .when(q.preview.hidden > 0, el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${q.preview.hidden} more line${q.preview.hidden === 1 ? "" : "s"} hidden: open the terminal to read them`))))))
         .when(q.more, el => el.child(div().text_size(11.5).text_color(t.dim).child("More choices below: use ↓ or open the terminal."))))
+      .when(Boolean(leave), el => el
+        .child(div().text_size(13).text_color(t.foreground).child(`Allow ${leave.tool || "this call"}?`))
+        .when(Boolean(leave.what), el => el.child(div().id("approval-what").flex_none().w_full().h(textHeight(leave.what, 17, 180)).overflow_y_scrollbar().px(10).py(8).rounded(8).bg(t.background)
+          .font_family(mono()).text_size(12).text_color(t.foreground).child(leave.what)))
+        .child(div().text_size(11.5).text_color(t.dim).child("Its other choices are in the terminal.")))
+      .when(!q && !leave && Boolean(plan), el => el.child(this.planText(t, plan)))
       // A box's lines keep their columns (a picker's table, a console's output): they scroll sideways rather than wrap. A scrolling area
       // needs a height of its own.
-      .when(!q && Boolean(this.screen && active.harness.prompt?.boxed), el => {
+      .when(!q && !leave && Boolean(this.screen && active.harness.prompt?.boxed), el => {
         const lines = promptLines(active.harness, this.screen);
         return el.child(v_flex().id("prompt-lines").flex_none().w_full().h(Math.min(220, lines.length * 17 + 18)).overflow_scrollbar().px(10).py(8).rounded(8).bg(t.background)
           .font_family(mono()).text_size(12).text_color(t.muted)
           .children(lines.map(line => div().flex_none().h(17).whitespace_nowrap().child(line))));
       })
-      .when(!q && !(this.screen && active.harness.prompt?.boxed), el => el.child(div().max_h(220).overflow_y_scrollbar().px(10).py(8).rounded(8).bg(t.background)
+      .when(!q && !leave && !(this.screen && active.harness.prompt?.boxed), el => el.child(div().max_h(220).overflow_y_scrollbar().px(10).py(8).rounded(8).bg(t.background)
         .font_family(mono()).text_size(12).text_color(t.muted)
         .child(this.screen ? promptLines(active.harness, this.screen).join("\n") : "Open the terminal to review the request.")))
       .child(h_flex().gap(6).flex_wrap()
-        .when(!q || q.more || Boolean(q.preview), el => el.child(key("k-up", "↑", "up")).child(key("k-down", "↓", "down")))
-        .when(!q, el => el.child(key("k-enter", "Enter", "enter")))
-        .child(key("k-esc", "Esc", "esc"))
+        .when(Boolean(leave), el => el
+          .child(keyButton(t, "k-approve", "Approve", (_e, cx) => this.approve(leave.id, cx), true))
+          .child(keyButton(t, "k-deny", "Deny", (_e, cx) => this.press("esc", cx))))
+        .when(!leave && (!q || q.more || Boolean(q.preview)), el => el.child(key("k-up", "↑", "up")).child(key("k-down", "↓", "down")))
+        .when(!leave && !q, el => el.child(key("k-enter", "Enter", "enter")))
+        .when(!leave, el => el.child(key("k-esc", "Esc", "esc")))
         .when(Boolean(q?.options.some(o => o.next)), el => el.child(keyButton(t, "k-next", "Next →", (_e, cx) => this.choose(q.options.findIndex(o => o.next), cx), true)))
         .child(div().flex_1())
         .child(key("k-term", "Open terminal", "terminal")));
+  }
+
+  planText(t, plan) {
+    // The plan under review, as the log's plan file has it: a dialog's own view of it is a screen's worth, and the chat can't scroll that.
+    return v_flex().flex_none().w_full().gap(4)
+      .child(v_flex().id("plan-text").flex_none().w_full().h(textHeight(plan.text, 22, 240)).overflow_y_scrollbar().px(12).py(8).rounded(8).bg(t.background)
+        .text_size(13).text_color(t.foreground).child(TextView.markdown(`plan-${plan.id}`, plan.text).selectable(true)))
+      .when(Boolean(plan.more), el => el.child(div().text_size(11.5).text_color(t.dim).child("The plan goes on: open the terminal to read the rest.")));
   }
 
   read(cx, t) {

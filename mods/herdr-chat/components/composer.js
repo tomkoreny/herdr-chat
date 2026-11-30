@@ -1,6 +1,7 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
 import { shared, hc, exec, checking } from "herdr";
+import * as app from "herdr";
 import { ICONS, sessionOf } from "../common.js";
 import { onWindows, modFile, removeFiles, pruneOld } from "../platform.js";
 import { target, sendMessage, pressKeys, inputBox } from "../terminal.js";
@@ -259,6 +260,38 @@ export class Composer {
     });
   }
 
+  pickImages(cx) {
+    // The system's file picker (Herdr 0.1.18 and newer), for attaching without a drag: what's picked is attached as dropped files are.
+    cx.spawn(async cx => {
+      let paths;
+      try { paths = await app.pickFiles({ prompt: "Attach images", multiple: true }); }
+      catch { this.host.note = "The file picker didn't open: drop or paste the image instead."; cx.notify(); return; }
+      if (paths?.length) this.dropFiles(paths, cx);
+    });
+  }
+
+  quote(text, cx) {
+    // Puts `text` at the top of the reply as a quote, the draft after it, and the keyboard in the box.
+    const quoted = text.trim().split("\n").map(line => `> ${line}`).join("\n");
+    this.input.set_value(`${quoted}\n\n${this.input.value()}`);
+    this.input.focus();
+    this.keepDraft(cx);
+    cx.notify();
+  }
+
+  quoteCopied(cx) {
+    // What was last copied, as a quote: for answering one passage of a reply (select it, copy, then Ctrl+Shift+V in the box, or the
+    // palette's command). The clipboard carries it because Herdr tells of no selection inside a virtual list, which the conversation is.
+    const text = cx.read_from_clipboard();
+    if (typeof text !== "string" || !text.trim()) { this.host.note = "Nothing copied to quote: select text in a reply and copy it first."; cx.notify(); return; }
+    this.quote(text, cx);
+  }
+
+  focus() {
+    // The keyboard in the reply box.
+    this.input.focus();
+  }
+
   attachmentStrip(t) {
     return h_flex().w_full().flex_wrap().gap(8).pt(2).pb(4)
       .children(this.attachments.map((a, i) => div().id(`attachment-${i}`).relative().size(64).flex_none().rounded(10).overflow_hidden()
@@ -296,6 +329,8 @@ export class Composer {
     const t = target(), typed = this.input.value().trim(), attached = this.attachments.slice();
     if (!t || (!typed && !attached.length) || this.host.sending) return;
     this.host.sending = true;
+    // What the send before this one was told goes: this one gets its own word, or none.
+    this.host.note = "";
     this.input.set_value("");
     this.attachments = this.attachments.filter(a => !attached.includes(a));
     this.keepDraft(cx);
@@ -347,7 +382,7 @@ export class Composer {
         this.keepSent(attached, placed, t, cx);
         this.host.list.follow();
         if (typed.startsWith("/")) this.host.card.lookAgain(cx, t, true);
-      } catch (e) { this.host.note = String(e); restore(); }
+      } catch (e) { this.host.note = String(e?.message ?? e); restore(); }
       finally { this.host.sending = false; cx.notify(); }
     });
   }
@@ -413,6 +448,7 @@ export class Composer {
           .on_action("herdr_chat::Stop", (_e, cx) => { if (!this.menu.dismiss(target(), cx)) this.host.stop(cx); })
           .on_key_down((e, cx) => {
             const paste = e.key === "v" && (e.modifiers.control || e.modifiers.platform) && !e.modifiers.alt;
+            if (paste && e.modifiers.shift) { cx.stop_propagation(); this.quoteCopied(cx); return; }
             if (paste && cx.read_from_clipboard() === undefined) { cx.stop_propagation(); this.imagePasteAt = Date.now(); this.pasteImage(cx); return; }
             if (e.key === "tab" && !e.modifiers.shift && this.menu.accept(target(), cx)) { cx.stop_propagation(); return; }
             if (e.key !== "enter" || e.modifiers.shift || e.modifiers.alt) return;
@@ -420,6 +456,9 @@ export class Composer {
             this.enter(cx);
           })
           .child(Textarea.new(this.input).w_full().text_size(15).text_color(t.foreground))))
+        .when(typeof app.pickFiles === "function", el => el.child(div().id("attach").size(32).flex_none().flex().items_center().justify_center().rounded(16)
+          .text_color(t.muted).cursor_pointer().tooltip("Attach images").hover(s => s.bg(t.raised).text_color(t.foreground))
+          .on_click((_e, cx) => this.pickImages(cx)).child(svg(`${ICONS}/image.svg`).size(16))))
         .child(stopping
           ? div().id("stop").size(32).flex_none().flex().items_center().justify_center().rounded(16)
             .bg(t.foreground).text_color(t.background).tooltip("Stop (Esc)")

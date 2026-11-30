@@ -63,9 +63,13 @@ status bar) with the chat and the terminal sharing the work area.
     OMP's TUI dismisses it (by hand, or a while after the last task closed); a subagent goes when
     its reply ends its turn. The card folds while a question card shows;
   - a question card above the reply box when the agent asks something;
-  - a reply box that grows to four lines, with a round send button in the theme's accent (a Stop
-    button while the agent works) and a line under it naming the terminal it sends to, led by the
+  - a reply box that grows to four lines, with a button that opens the system's file picker for
+    images (Herdr 0.1.18 and newer), a round send button in the theme's accent (a Stop button
+    while the agent works) and a line under it naming the terminal it sends to, led by the
     agent's status where its log tells it (OMP: model, thinking level, context, cost);
+  - what the chat has to say about something you did (a message that couldn't be sent, a prompt
+    that changed under your click) as a red line under the conversation, for 30 s or until your
+    next message, whatever is read meanwhile;
   - a jump-to-bottom button when the newest message is off screen.
 - **Empty chat:** herdr's logo with "Opening this … conversation…", "Waiting for this …
   conversation to start." or "No messages in this session yet."
@@ -123,8 +127,12 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
   of choices or a picker, where Enter picks the row under the cursor whatever was typed ("wait,
   not yet" answered a confirmation with Yes, on OMP 19.2): it stays in the reply box, and the line
   under the box says why. An approval takes it (OMP denies the call and reads the message), and so
-  does a console, whose program gets it. A login that waits for the browser shows nothing: OMP
-  reports no wait for it.
+  does a console, whose program gets it. A plan's review shows the plan itself above its choices,
+  as markdown from the plan's file, which the log names (the dialog shows a screen's worth of it).
+  An approval whose box can't be read as choices any more (OMP drew its dialog anew) is drawn from
+  the log instead: the tool and what it would run, with Approve, which presses the key that
+  approves wherever the dialog's cursor is (Ctrl+Q), and Deny (Esc); its other choices stay in the
+  terminal. A login that waits for the browser shows nothing: OMP reports no wait for it.
 - **Skills and commands:** typing `/` (also `$` on Codex, `@` on OpenCode) opens the agent's
   skills, a list that scrolls with the wheel or ↑↓: ↑↓ choose, Enter or Tab insert, Esc closes. OMP
   lists all its slash commands instead, as its RPC mode reports them (`omp --mode rpc --no-session`,
@@ -142,17 +150,22 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
 - **One draft:** on Linux and macOS, the reply box and the agent's own input box share one draft,
   images included, as you switch between Chat and Terminal.
 - **Reading:** each session log is found once and remembered. The first read takes its last 24 MB
-  (up to 400 entries), and later reads take what was added. Agents are read again whenever herdr
-  reports a change in them, whenever the shown agent's log folder changes (the watch on the folder
+  (up to 400 entries), and later reads take what was added. An agent is read again whenever herdr
+  reports a change in it (that agent alone, then a second and four seconds later, since its log
+  trails the report), whenever the shown agent's log folder changes (the watch on the folder
   shown before is released, since herdr watches at most 64 folders for all mods), and the working
   agent on screen every 1.5 s. Another machine's folders can't be watched, so an idle agent there
   is read every 5 s while it's on screen: a model switched in its terminal changes nothing herdr
-  reports. An agent that says itself when its logs grow isn't asked like that: OMP's extension
-  keeps their size in a label on its terminal (`herdr-chat.log`), herdr hands a label on to every
-  client at once, and the chat reads when it changes (at most once a second), and otherwise every
-  20 s, in case a change went unsaid. A read that brings new entries under an unchanged label
-  shows the signal isn't working, and the agent is asked every few seconds again until the label
-  changes. The 32 most recent conversations stay in memory, so switching back is instant.
+  reports. An agent that says itself when its logs grow isn't asked like that, nor for what herdr
+  reports of it: OMP's extension keeps their size in a label on its terminal (`herdr-chat.log`),
+  herdr hands a label on to every client at once, and the chat reads when it changes (at most
+  once a second), and otherwise every 20 s, in case a change went unsaid. A read that brings new
+  entries under an unchanged label shows the signal isn't working, and the agent is asked every
+  few seconds again until the label changes. While the system isn't presenting the app's window
+  (Herdr 0.1.18 and newer say: minimised, hidden, on another Space or fully covered on macOS,
+  unmapped on X11, suspended by the compositor on Wayland), nothing is read or drawn, and what
+  changed is caught up with when it's back. The 32 most recent conversations stay in memory, so
+  switching back is instant.
 - **Following:** the chat stays at the bottom while you're there, and holds still when you scroll
   up.
 - **Seen:** an agent that finished while nobody watched is "done" until someone looks at it. Herdr
@@ -162,6 +175,12 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
   the terminal. An agent in another tab, or in a window that isn't in front, stays "done".
 - **Highlight:** selected text, in the chat and in herdr's text boxes, and the bar behind inline
   code in replies use a dimmed accent.
+- **Quoting:** Ctrl+Shift+V in the reply box (Cmd+Shift+V on macOS) puts what was last copied at
+  the top of the reply as a quote, the draft after it: select a passage of a reply, copy it, quote
+  it.
+- **Commands:** the palette has the chat's commands, and keys.json takes them as
+  `herdr-chat:<command>`: `chat` and `terminal` show that view of the agent in front, `reply` puts
+  the keyboard in the reply box, `quote` does what Ctrl+Shift+V does, and `stop` stops the agent.
 
 ## Built from
 
@@ -170,7 +189,8 @@ The swap is `layout.select { stack: "chat-view", child: "chat-panel" | "terminal
 the terminal itself belongs to the layout. The same mod runs twice: as the chat
 (`props.role: "chat"`) and as the terminal's pane header (it gets `{ pane, terminal }`).
 
-**Mod** `mods/herdr-chat/` (`mod.json` is `{"place":"none"}`):
+**Mod** `mods/herdr-chat/` (`mod.json` places it nowhere, `"place": "none"`, and names its palette
+commands):
 
 | Path | Role |
 |---|---|
@@ -178,7 +198,7 @@ the terminal itself belongs to the layout. The same mod runs twice: as the chat
 | `header.js` | the terminal pane header with the toggle |
 | `common.js` | session keys, each session's view, `layout.select` |
 | `components/` | `chat-list.js` (rows, measuring, following), `question-card.js`, `ask-form.js` (OMP's ask form, filled in and sent), `composer.js` (reply box, drafts, images, sending, status line), `session-reader.js` (reading and keeping conversations), `skill-menu.js` (skills, commands and their choices) |
-| `model/` | pure data, free of gpui and herdr imports: transcript folding, session state, status line, the to-do list and subagents card, the live activity, prompt parsing, OMP's ask form (its HTML read, and the keys that fill it in), the dimmed highlight, caret, hash |
+| `model/` | pure data, free of gpui and herdr imports: transcript folding, session state, status line, the to-do list and subagents card, the live activity, prompt parsing, OMP's ask form (its HTML read, and the keys that fill it in), the dimmed highlight, what the chat told the person, caret, hash |
 | `ui/` | `primitives.js` (icons, buttons, badges, toggle), `rows.js` (each conversation row), `hud.js` (the to-do list and subagents card) and `live.js` (the live activity under the working spark) |
 | `harnesses/` | one adapter per agent: label, image style, drafts, prompt options, input box, skills, reader. All agent-specific behaviour lives here |
 | `readers/` | the session reader in Python 3.6+, one file per agent beside `common.py` and `main.py`, joined in `manifest.json` order |
@@ -191,6 +211,9 @@ the terminal itself belongs to the layout. The same mod runs twice: as the chat
 **OMP extension** `omp/herdr-chat-live.ts`, outside the mod: run by OMP itself, it keeps what the
 agent is doing right now in `<session>/__live.json` beside its log, and the size of the session's
 logs in a label on OMP's terminal (see Adding an agent).
+
+**Harness** `scripts/harness.sh` with `scripts/harness-agent.py`, outside the mod: a second Herdr
+to try the mod in (see Notes for building it).
 
 ## Watch out
 
@@ -213,6 +236,9 @@ logs in a label on OMP's terminal (see Adding an agent).
   session), which every herdr client of that machine can read;
 - types into terminals and stops a working agent with its own stop key; sets one label on the
   terminal of the agent in view (`herdr.seen`, through `hc label`);
+- reads the plan file an OMP session's log names for a plan's review (20,000 characters of it),
+  the clipboard's text when you quote it, and opens the system's file picker when you click the
+  attach button;
 - writes image copies and drawn diagrams under `cache/herdr-chat/` in the Herdr home, and deletes
   its own files there after a day (delete that folder along with the mod to remove everything);
 - sets the app's `accent` and `selection` colours to a dimmed accent while it runs, so selected
@@ -238,6 +264,22 @@ logs in a label on OMP's terminal (see Adding an agent).
 - **List rows:** handle clicks with the virtual list's `on_item_click`.
 - **↑ and ↓:** bind them in the textarea's `Input` context, and read the caret with
   `selected_range()` (Herdr 0.1.16 and newer).
+- **Selections:** `on_selection_change` can't be set on text inside a virtual list's rows (Herdr
+  0.1.18 refuses it there, and the row isn't drawn), so a quote comes from the clipboard.
+- **A hidden window:** check `window()?.visible` (Herdr 0.1.18) from the timer and skip the work
+  while it is false; before that version there is no such field, and the window counts as shown.
+- **Trying it out:** `scripts/harness.sh up` starts a second Herdr that shares nothing with the one
+  in use: its own home (a copy of this mod and layout), its own core and session, a second core
+  as the machine `far` (added with `hc machine add --via`, so reads go the way they do to a real
+  other machine), an X display of its own (Xvfb) and no session bus, so nothing it opens lands on
+  your desktop. `agent` starts a stand-in that writes an OMP log, reports a status and marks its
+  log on order (`tell <terminal> 'say …'`, `'state blocked permission …'`, `'mark'`, `'show
+  <file>'` for a screen), `omp` the real OMP with this repository's extension and its memory off;
+  `shot`, `click`, `type` and `key` (xdotool) drive the window, `hide` and `show` unmap it, and
+  `log` is the app's log, where the mod says each read while `herdr-chat.debug` is set in
+  shared.json (the harness sets it): `log | grep '\[herdr-chat\]'` counts them. It needs Xvfb,
+  xdotool, jq and python3. `down` stops only the processes whose environment names the harness's
+  folder: never stop a Herdr by name, the one in use has the same.
 - **`herdr-app check`:** it runs `init()` for real, so the view starts no reads, timers or theme
   change while `checking()` says so, and the composer leaves the image cache alone.
 - **Sizes:** measured sizes include the app's zoom and layout sizes take unzoomed px, so every
@@ -282,7 +324,11 @@ logs in a label on OMP's terminal (see Adding an agent).
   card above the reply box it also sets `todo` (the entry that set the list, and its phases, rebuilt
   as `canonicalTodoPhases` does), `todoHud` (the entry OMP's TUI dismissed or revealed), `ask` (the
   ask call waiting for an answer: its id and its form's HTML; None once its result, the person's
-  message or a later reply ends the wait) and, on
+  message or a later reply ends the wait), `approval` (the call OMP asks leave for, from its
+  `tool_approval_requested` entry: its id, tool and what it would run; None at
+  `tool_approval_resolved`; the adapter's `prompt.approve` is the key that approves it), `plan`
+  (the plan a `propose` result puts up for review: its title and its file's text; None once the
+  person writes or plan mode ends) and, on
   every read, `agents`: the subagents in their own logs (`<session>/<id>.jsonl`, not OMP's `__` side
   logs) whose latest message isn't a reply that ended their turn (OMP writes `session_exit` only
   minutes later) and that began after the OMP in the terminal started, since one an earlier OMP left
@@ -326,6 +372,16 @@ logs in a label on OMP's terminal (see Adding an agent).
   answers the card shows (OMP 18.22 or 19).
 - An OMP approval or confirmation shows as a card with its choices, a click there answers it in
   the terminal, and a message sent while a confirmation shows stays in the reply box.
+- An OMP plan's review shows the plan's text above its choices, and a click on a choice answers
+  the review in the terminal.
+- In the harness (`scripts/harness.sh`), `log | grep '\[herdr-chat\]'` shows: one read for a reply
+  an agent on `far` writes and marks, none for a status it reports once it has marked its log, a
+  read of that agent alone when another one's status changes, and none at all while the window is
+  hidden (`hide`), with the conversation caught up after `show`.
+- A message refused while a confirmation shows leaves a red line under the conversation that is
+  still there ten seconds later.
+- `herdr-app do herdr-chat.terminal` shows the terminal and `herdr-app do herdr-chat.chat` the
+  chat; Ctrl+Shift+V in the reply box quotes the copied text.
 - A mermaid block shows as a diagram in the theme's colours.
 - A picture in an agent's reply shows in it, from this machine or another.
 - On OMP, `/` lists its commands, `/effort ` offers its levels, and picking a model in the status

@@ -127,7 +127,7 @@ export function row(m, ctx) {
   // One conversation row, drawn from the row alone and `ctx` ({ t, open, width, sent, machine, cwd }), with the gap that starts a turn.
   const body = m.kind === "tools" ? toolsRow(m, ctx)
     : m.kind === "step" ? stepRow(m, ctx)
-    : m.kind === "note" ? div().w_full().text_size(12.5).text_color(ctx.t.dim).child(m.text)
+    : m.kind === "note" ? div().w_full().text_size(12.5).text_color(m.warn ? ctx.t.blocked : ctx.t.dim).child(m.text)
     : m.kind === "diagram" ? diagramRow(m, ctx)
     : m.kind === "picture" ? pictureRow(m, ctx)
     : m.kind === "code" ? codeRow(m, ctx)

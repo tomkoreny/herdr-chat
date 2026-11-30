@@ -1,1 +1,10 @@
-{"place":"none"}
+{
+  "place": "none",
+  "palette": [
+    { "title": "Chat: show the chat", "command": "herdr-chat.chat", "group": "Chat", "words": "agent conversation view" },
+    { "title": "Chat: show the terminal", "command": "herdr-chat.terminal", "group": "Chat", "words": "agent tui view" },
+    { "title": "Chat: reply", "command": "herdr-chat.reply", "group": "Chat", "words": "focus message box write" },
+    { "title": "Chat: quote the copied text", "command": "herdr-chat.quote", "group": "Chat", "words": "reply cite paste" },
+    { "title": "Chat: stop the agent", "command": "herdr-chat.stop", "group": "Chat", "words": "interrupt esc" }
+  ]
+}
