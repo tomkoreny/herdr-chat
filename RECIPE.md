@@ -85,6 +85,9 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
 - **Sending:** Enter sends, Shift+Enter starts a new line, ↑ and ↓ move between lines. The text
   reaches the live terminal as plain typing (`hc send` from the agent's machine, without hc's
   `<hc from="…">` wrapper). A send that can't be delivered puts the text back in the box.
+- **Keyboard:** the reply box has the keyboard whenever the chat comes to show an agent: when the
+  app starts, on a switch to Chat, and on a switch to another space, tab or agent. It isn't taken
+  back after that: a click in the conversation, to select and copy, keeps it there.
 - **Stop:** while the agent works, the send button stops it (also Esc). A message the agent hands
   back on Stop returns to the reply box.
 - **Images:** drop png, jpg, gif or webp files on the chat, or paste one with Ctrl+V. Images over
@@ -297,6 +300,9 @@ to try the mod in (see Notes for building it).
   detach. `attach --observe` reports nothing either way.
 - **Sending:** send from the agent's machine without `HC_TERMINAL_ID` and `HC_SCOPE`, so the text
   arrives as plain typing.
+- **The keyboard:** a switch of space, tab or agent leaves the reply box without the keyboard, and
+  what is typed then reaches neither the box nor the terminal (Herdr 0.1.18); a new copy of the
+  mod starts without it too. So the composer asks for it each time the session Chat shows changes.
 - **Seen:** Herdr marks an agent seen only while its terminal is drawn (the tab block, an agent
   block, a peek); a mod showing the agent doesn't count. Write `herdr.seen=<turn>` yourself, by the
   label's rules: only to raise it or when it's missing, and once a turn per look, so a "mark
@@ -383,6 +389,8 @@ to try the mod in (see Notes for building it).
   still there ten seconds later.
 - `herdr-app do herdr-chat.terminal` shows the terminal and `herdr-app do herdr-chat.chat` the
   chat; Ctrl+Shift+V in the reply box quotes the copied text.
+- After the app starts, and after a switch to another agent's chat (a click in the Agents list,
+  `herdr-app do space.select`), what is typed lands in the reply box without a click.
 - A mermaid block shows as a diagram in the theme's colours.
 - A picture in an agent's reply shows in it, from this machine or another.
 - On OMP, `/` lists its commands, `/effort ` offers its levels, and picking a model in the status

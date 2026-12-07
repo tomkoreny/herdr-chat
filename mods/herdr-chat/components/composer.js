@@ -66,7 +66,12 @@ export class Composer {
     const session = t ? sessionOf(t) : "";
     const was = this.lastMode, wasSession = this.lastModeSession;
     this.lastMode = mode; this.lastModeSession = session;
-    if (mode === "chat" && was !== "chat") this.input.focus();
+    // The keyboard goes to the reply box whenever the chat comes to show an agent: as the mod starts, on a switch to Chat, and on a
+    // switch to another space, tab or agent, which leaves the box without it. It isn't taken back after that: a click in the
+    // conversation, to select and copy, keeps it.
+    const shown = mode === "chat" ? session : "";
+    if (shown && shown !== this.shownTo) this.input.focus();
+    this.shownTo = shown;
     if (mode === was || !t || session !== wasSession || !canMirror(t.harness) || this.host.sending || this.host.card.choices) return;
     if (was === "chat" && mode === "terminal") this.pushDraft(t, session, cx);
     else if (was === "terminal" && mode === "chat") this.pullDraft(t, session, cx);
@@ -139,8 +144,10 @@ export class Composer {
       if (text || attachments.length) this.drafts.set(from, { text, attachments });
       else this.drafts.delete(from);
     }
-    const draft = key ? this.drafts.get(key) ?? savedDraft(key) : null;
-    this.input.set_value(draft?.text ?? "");
+    const draft = key ? this.drafts.get(key) ?? savedDraft(key) : null, text = draft?.text ?? "";
+    this.input.set_value(text);
+    // The caret after the draft: what is typed on arriving at this chat goes on where the draft stopped.
+    this.input.set_selected_range({ start: text.length, end: text.length });
     this.attachments = draft?.attachments ?? [];
     this.mirror = null;
   }
