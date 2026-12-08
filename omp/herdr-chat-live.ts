@@ -45,9 +45,10 @@ function tail(value: unknown): string {
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", nbsp: " " };
 
-function cardText(html: unknown, width: number): string[] {
+export function cardText(html: unknown, width: number): string[] {
   // A card's HTML as rows of plain text no wider than `width`, for OMP's own terminal: a line per block, a table's cells side by side, a
-  // section under its name, a button in brackets.
+  // section under its name, a button in brackets. None of the card's control characters is left in them: OMP lets a row style itself with
+  // escape sequences, and this text is the agent's.
   const text = (typeof html === "string" ? html : "")
     .replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>/gi, "")
     .replace(/<button\b[^>]*>([\s\S]*?)<\/button\s*>/gi, "\n[ $1 ]\n")
@@ -56,7 +57,8 @@ function cardText(html: unknown, width: number): string[] {
     .replace(/<li\b[^>]*>/gi, "\n• ")
     .replace(/<\/?(?:br|p|div|h[1-6]|tr|table|ul|ol|pre|details|summary|section|fieldset|legend)\b[^>]*>/gi, "\n")
     .replace(/<[^>]*>/g, "")
-    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_whole, name: string) => ENTITIES[name]);
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_whole, name: string) => ENTITIES[name])
+    .replace(/[^\P{Cc}\s]/gu, "");
   const rows: string[] = [];
   for (const line of text.split("\n")) {
     let row = "";
