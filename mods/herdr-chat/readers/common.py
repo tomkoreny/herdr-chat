@@ -66,6 +66,12 @@ def add_call(call, cid): entries.append({"kind": "call", "id": cid or "", "call"
 def set_output(cid, text):
     if cid: entries.append({"kind": "out", "id": cid, "text": clip(text)})
 
+CARD_CHARS = 20000
+
+def add_card(cid, html):
+    """A card a tool call puts up in the chat (OMP's `show`): the call's id and its HTML, CARD_CHARS of it at most."""
+    entries.append({"kind": "card", "id": cid or "", "html": str(html)[:CARD_CHARS]})
+
 PLACED = r'herdr-core[\\/][^\\/"\s]+[\\/]files[\\/]'
 PLACED_PATH = r'[^"\s]*' + PLACED + r'[^"\s]*\.(?:png|jpe?g|gif|webp)'
 PLACED_QUOTED = r'[^"]*' + PLACED + r'[^"]*\.(?:png|jpe?g|gif|webp)'

@@ -94,7 +94,12 @@ def omp_entry(o):
             if not isinstance(c, dict): continue
             if c.get("type") == "text": add_message("assistant", "final", c.get("text"))
             elif c.get("type") == "thinking": add_reasoning(c.get("thinking"))
-            elif c.get("type") == "toolCall": add_call(omp_call(str(c.get("name", "")), c.get("arguments")), str(c.get("id", "")))
+            elif c.get("type") == "toolCall":
+                name, args = str(c.get("name", "")), c.get("arguments")
+                html = args.get("html") if name == "show" and isinstance(args, dict) else None
+                # A `show` call (the tool herdr-chat's extension offers) is the card it puts up, not a step.
+                if isinstance(html, str) and html.strip(): add_card(str(c.get("id", "")), html)
+                else: add_call(omp_call(name, args), str(c.get("id", "")))
     elif role == "toolResult":
         set_output(str(m.get("toolCallId", "")), "\n".join(str(c.get("text", "")) for c in content if isinstance(c, dict) and c.get("type") == "text"))
 

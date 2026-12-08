@@ -4,6 +4,8 @@ import { COLUMN, icon, mono, disclosure, bubble } from "./primitives.js";
 import { SENT_DIR, previewFile, pictureFor } from "../images.js";
 import { KINDS, STEP, summary, stepText, pictureBox } from "../model/transcript.js";
 import { diagramFor } from "../diagrams.js";
+import { sectionOpen } from "../model/card.js";
+import { rich, listBlock, tableBlock } from "./blocks.js";
 
 const TURN_GAP = 28;
 
@@ -123,8 +125,43 @@ function pictureRow(m, { t, width, machine, cwd }) {
   return div().w_full().child(line("image", `${label} · ${p.state === "failed" ? "couldn't be copied from the agent's machine" : "not shown here"}`));
 }
 
+function cardBlock(b, id, t) {
+  // One block of a card: a paragraph or a heading, a list, preformatted text or a table.
+  if (b.kind === "list") return listBlock(t, id, b, 13.5);
+  if (b.kind === "table") return tableBlock(t, id, b, 13);
+  if (b.kind === "pre") return v_flex().w_full().px(10).py(7).rounded(7).bg(t.background).font_family(mono()).text_size(12).text_color(t.muted)
+    .children(b.text.split("\n").map((l, k) => div().id(`${id}-${k}`).w_full().min_h(18).child(l.replace(/\t/g, "    ") || " ")));
+  return rich(id, b.spans).w_full().text_size(13.5).text_color(t.foreground).when(b.heading, el => el.font_semibold());
+}
+
+function cardRow(m, { t, open, liveCards }) {
+  // One row of the card a `show` call put up (model/card.js). A list row takes one click, so a card is a run of rows in one frame: its head
+  // (the title and what stands under it), a section's title (a click opens it: onItemClick in main.js), an opened section's body, a button
+  // (a click sends what it says, while the card is one of `liveCards`) and its foot.
+  const id = `card-${m.key}`, frame = () => div().w_full().border_x(1).border_color(t.border).bg(t.surface);
+  const blocks = () => m.blocks.map((b, i) => cardBlock(b, `${id}-b${i}`, t));
+  if (m.part === "head") return div().w_full().pt(8).child(frame().rounded_t(10).border_t(1).px(14).pt(12).pb(4)
+    .child(v_flex().w_full().gap(8)
+      .when(Boolean(m.title), el => el.child(div().w_full().text_size(14.5).font_semibold().text_color(t.foreground).child(m.title)))
+      .children(blocks())));
+  if (m.part === "foot") return div().w_full().pb(8).child(frame().h(10).rounded_b(10).border_b(1));
+  if (m.part === "body") return frame().px(14).pb(10).child(v_flex().w_full().gap(8).children(blocks()));
+  if (m.part === "section") {
+    const shown = sectionOpen(m, open);
+    return frame().px(6).child(h_flex().id(id).w_full().h(34).px(8).gap(8).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
+      .child(icon(shown ? "chevron-down" : "chevron-right", 13, t.dim))
+      .child(div().flex_1().min_w(0).truncate().text_size(13.5).text_color(shown ? t.foreground : t.muted).child(m.title)));
+  }
+  const live = liveCards.has(m.card);
+  return frame().px(14).py(3).child(h_flex().id(id).w_full().h(32).px(12).gap(8).items_center().rounded(8).border_1()
+    .border_color(live ? t.accent : t.border).text_size(13).text_color(live ? t.foreground : t.dim)
+    .when(live, el => el.cursor_pointer().hover(s => s.bg(t.hover)))
+    .child(div().flex_1().min_w(0).truncate().child(m.label))
+    .child(icon("arrow-up", 13, live ? t.accent : t.dim)));
+}
+
 export function row(m, ctx) {
-  // One conversation row, drawn from the row alone and `ctx` ({ t, open, width, sent, machine, cwd }), with the gap that starts a turn.
+  // One conversation row, drawn from the row alone and `ctx` ({ t, open, width, sent, machine, cwd, copied, liveCards }), with the gap that starts a turn.
   const body = m.kind === "tools" ? toolsRow(m, ctx)
     : m.kind === "step" ? stepRow(m, ctx)
     : m.kind === "note" ? div().w_full().text_size(12.5).text_color(m.warn ? ctx.t.blocked : ctx.t.dim).child(m.text)
@@ -132,6 +169,7 @@ export function row(m, ctx) {
     : m.kind === "picture" ? pictureRow(m, ctx)
     : m.kind === "code" ? codeRow(m, ctx)
     : m.kind === "copy" ? copyRow(m, ctx)
+    : m.kind === "card" ? cardRow(m, ctx)
     : messageRow(m, ctx);
   return m.turnGap ? v_flex().w_full().pt(TURN_GAP).child(body) : body;
 }

@@ -1,6 +1,7 @@
 // An OMP `ask` call's form, read from its HTML as OMP itself reads it. OMP draws the form in its terminal and takes the answers there; the chat
 // answers by typing into that form (ask-form.js), so it needs the same fields in the same order with the same options. This follows OMP's
 // packages/tui/src/html-form/parse.ts, over the tree its packages/utils/src/dom/parser.ts builds (OMP 18.22 and 19 read a form alike).
+// A `show` call's card (card.js) is read with the same tree and the same blocks.
 
 const VOID = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
 const CLOSED_BY = { li: ["li"], dt: ["dt", "dd"], dd: ["dt", "dd"], tr: ["tr"], th: ["th", "td"], td: ["th", "td"], option: ["option"],
@@ -73,7 +74,7 @@ function startTag(source) {
   return { name, attrs, closed };
 }
 
-function tree(html) {
+export function tree(html) {
   // The HTML as a tree of elements ({ tag, attrs, kids, up, svg }) and strings under a root, with the few end tags OMP's parser supplies.
   const root = { tag: "", attrs: {}, kids: [], up: null, svg: false }, open = [];
   let parent = root, i = 0;
@@ -119,14 +120,14 @@ function tree(html) {
   return root;
 }
 
-function all(node, tags) {
+export function all(node, tags) {
   // The elements under `node` with one of `tags`, in document order.
   return node.kids.flatMap(kid => typeof kid === "string" ? [] : [...(tags.has(kid.tag) ? [kid] : []), ...all(kid, tags)]);
 }
 
-function textOf(node) { return node.kids.map(kid => typeof kid === "string" ? kid : textOf(kid)).join(""); }
+export function textOf(node) { return node.kids.map(kid => typeof kid === "string" ? kid : textOf(kid)).join(""); }
 
-function closest(node, tag, within) {
+export function closest(node, tag, within) {
   // `node` or its nearest ancestor with `tag`, looking no further up than `within`; null when there's none.
   while (node && node.tag !== tag) node = node === within ? null : node.up;
   return node ?? null;
@@ -160,12 +161,16 @@ export function plain(spans) {
 }
 
 export function parseForm(html) {
-  // An ask form's HTML as { sections, fields }: what OMP draws, a <fieldset> under its legend or the loose content between two at a time, and
-  // the fields a person answers, in OMP's order. A section's blocks are text (spans, each { t: text, s: "code" | "strong" | "em" }), a list,
-  // pre, a table, an image, an svg (its name only) or a field (its index in `fields`). A field is a choice (a radio group, a checkbox group
-  // or a <select>; `other` when OMP adds its own free-text answer) or a text (an <input> or a <textarea>). Content outside the first <form>
-  // is left out when there is one.
-  const document = tree(String(html ?? "")), root = all(document, new Set(["form"]))[0] ?? document;
+  // An ask form's HTML as formOf reads it: the first <form>'s content when there is one, else all of it.
+  const document = tree(String(html ?? ""));
+  return formOf(all(document, new Set(["form"]))[0] ?? document);
+}
+
+export function formOf(root) {
+  // What lies under `root` (an element of tree()) as { sections, fields }: what OMP draws, a <fieldset> under its legend or the loose content
+  // between two at a time, and the fields a person answers, in OMP's order. A section's blocks are text (spans, each { t: text, s: "code" |
+  // "strong" | "em" }), a list, pre, a table, an image, an svg (its name only) or a field (its index in `fields`). A field is a choice (a radio
+  // group, a checkbox group or a <select>; `other` when OMP adds its own free-text answer) or a text (an <input> or a <textarea>).
   let section = { title: [], blocks: [], fieldset: false }, inline = [], depth = 0;
   const sections = [section], fields = [], groups = new Map(), labelFor = new Map();
 

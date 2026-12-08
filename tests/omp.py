@@ -282,4 +282,19 @@ fallback = ({"skill:tidy": ("Tidy up", "personal", [])}, "OMP didn't list its co
 check("without OMP to ask, the skills in its folders, as /skill: commands, saying so", commands(py), fallback)
 check("and when OMP fails", commands(bin_dir + os.pathsep + py, OMP_BROKEN="1"), fallback)
 
+# A `show` call is the card it puts up.
+log = os.path.join(os.path.dirname(log), "2026-11-11T12-00-00-000Z_s2.jsonl")
+card = "<h2>Checks</h2><p>2 of 3 pass | 1 fails</p><button>Run it again</button>"
+write([
+    {"type": "session", "version": 3, "id": "s2", "cwd": work},
+    {"type": "message", "id": "c1", "parentId": None, "message": {"role": "user", "content": said("check")}},
+    {"type": "message", "id": "c2", "parentId": "c1", "message": {"role": "assistant", "content": [
+        {"type": "toolCall", "id": "sh1", "name": "show", "arguments": {"html": card}},
+        {"type": "toolCall", "id": "rd1", "name": "read", "arguments": {"path": "a.js"}}]}},
+    {"type": "message", "id": "c3", "parentId": "c2", "message": {"role": "toolResult", "toolCallId": "sh1", "toolName": "show", "content": said("Shown.")}},
+])
+shown = read()
+check("a show call is handed on as a card and not as a step among the calls", [(tag, f[0]) for tag, f in shown if tag in ("S", "C")], [("S", "sh1"), ("C", "rd1")])
+check("with its HTML as written, a | in it too", next(f[1] for tag, f in shown if tag == "S"), card)
+
 sys.exit(1 if failed else 0)

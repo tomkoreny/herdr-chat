@@ -394,11 +394,11 @@ export class Composer {
     });
   }
 
-  sendCommand(text, cx) {
-    // Runs one of the agent's commands (picked in the status line) in its terminal, leaving the draft alone. Never while the agent waits on a question or has a picker open: the keys would answer it.
+  sendLine(text, cx) {
+    // Sends a line to the agent's terminal as the person, leaving the draft alone: a command picked in the status line, or what a card's button says. Never while the agent waits on a question or has a picker open: the keys would answer it.
     const t = target();
     if (!t || this.host.sending) return;
-    if (t.status === "blocked") { this.host.note = `${t.label} is waiting on a question: answer it before running ${text}`; cx.notify(); return; }
+    if (t.status === "blocked") { this.host.note = `${t.label} is waiting on a question: answer it before sending ${text}`; cx.notify(); return; }
     const why = this.host.card.blocksMessage(t);
     if (why) { this.host.note = why; cx.notify(); return; }
     this.host.sending = true;
@@ -409,7 +409,7 @@ export class Composer {
         if (r.code !== 0) throw new Error(r.stderr || "Send failed");
         this.host.list.follow();
         this.host.card.lookAgain(cx, t, true);
-      } catch (e) { this.host.note = `Couldn't run ${text}: ${e}`; }
+      } catch (e) { this.host.note = `Couldn't send ${text}: ${e}`; }
       finally { this.host.sending = false; cx.notify(); }
     });
   }

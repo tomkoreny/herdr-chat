@@ -14,7 +14,7 @@ const sent = [];
 const host = {
   input: { value: () => text, set_value: v => { text = v; }, set_selected_range: () => {}, focus: () => {} },
   keepDraft: () => {},
-  sendCommand: c => sent.push(c),
+  sendLine: c => sent.push(c),
 };
 const cx = { notify: () => {}, spawn: () => {}, bind_keys: () => ({}) };
 const t = { address: "t1", created: 1, harness: HARNESSES.omp };

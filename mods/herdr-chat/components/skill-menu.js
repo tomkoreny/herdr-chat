@@ -129,7 +129,7 @@ export class SkillMenu {
     const name = v.items[index].name;
     if (v.kind === "pick") {
       this.close(cx);
-      this.host.sendCommand(`${v.invoke}${v.command} ${name}`, cx);
+      this.host.sendLine(`${v.invoke}${v.command} ${name}`, cx);
       return true;
     }
     const text = v.kind === "choices" ? withChoice(this.host.input.value(), v.token, name) : withSkill(this.host.input.value(), v.token, v.invoke, name);

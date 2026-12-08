@@ -1,5 +1,5 @@
 import { div, image } from "gpui-kit";
-import { v_flex, h_flex, Input, InputState, Textarea, TextareaState, TextView } from "gpui-base";
+import { v_flex, h_flex, Input, InputState, Textarea, TextareaState } from "gpui-base";
 import { switchTo, sessionOf } from "../common.js";
 import { onWindows } from "../platform.js";
 import { target, readScreen, pressKeys, inputBox } from "../terminal.js";
@@ -8,23 +8,13 @@ import { designPx } from "../measure.js";
 import { askForm, plain } from "../model/ask-html.js";
 import { blankAnswers, reachable, fieldError, otherCounts, formProgram, checkKeys, askState } from "../model/ask-form.js";
 import { COLUMN, mono, icon, keyButton, checkbox, radio, cardTitle } from "../ui/primitives.js";
+import { rich, listBlock, tableBlock } from "../ui/blocks.js";
 
 // How many forms are kept filled in while other sessions are shown; how long (ms) a blocked OMP's form is waited for from its log, here and
 // on another machine, before its screen is shown instead; how tall (px) a picture is drawn at most.
 const KEPT = 6;
 const SETTLE = 1200, SETTLE_REMOTE = 3000;
 const PICTURE_HEIGHT = 320;
-
-function spansHtml(spans) {
-  // Styled spans as the HTML a TextView draws.
-  const safe = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
-  return spans.map(s => s.s === "code" ? `<code>${safe(s.t)}</code>` : s.s === "strong" ? `<strong>${safe(s.t)}</strong>` : s.s === "em" ? `<em>${safe(s.t)}</em>` : safe(s.t)).join("");
-}
-
-function rich(id, spans) {
-  // A label or a paragraph: plain text, or a TextView when it has code, emphasis or line breaks.
-  return spans.some(s => s.s || s.t.includes("\n")) ? TextView.html(id, spansHtml(spans)).selectable(true) : div().child(plain(spans));
-}
 
 function question(form) {
   // What the form asks first, on one line: its first field's label, else the text or the title above it.
@@ -260,21 +250,14 @@ export class AskForm {
     // (flex_none): in a scrolling column, a block that clips or scrolls its content would be squeezed instead.
     if (b.kind === "field") return this.field(t, s, b.field);
     if (b.kind === "text") return rich(`ask-x${key}`, b.spans).w_full().flex_none().text_size(13).text_color(t.foreground).when(b.heading, el => el.font_semibold());
-    if (b.kind === "list") return v_flex().w_full().flex_none().gap(3).children(b.items.map((item, i) => h_flex().w_full().gap(6).items_start()
-      .child(div().flex_none().w(18).text_size(13).text_color(t.dim).child(b.ordered ? `${i + 1}.` : "•"))
-      .child(rich(`ask-i${key}-${i}`, item).flex_1().min_w(0).text_size(13).text_color(t.foreground))));
+    if (b.kind === "list") return listBlock(t, `ask-i${key}`, b);
     if (b.kind === "pre") {
       const lines = b.text.split("\n");
       return v_flex().id(`ask-p${key}`).w_full().flex_none().h(Math.min(220, lines.length * 16 + 14)).overflow_scrollbar().px(10).py(7).rounded(7).bg(t.background)
         .font_family(mono()).text_size(11.5).text_color(t.muted)
         .children(lines.map(l => div().flex_none().h(16).whitespace_nowrap().child(l.replace(/\t/g, "    ") || " ")));
     }
-    if (b.kind === "table") return v_flex().w_full().flex_none().rounded(7).border_1().border_color(t.border).overflow_hidden()
-      .children(b.rows.map((cells, r) => h_flex().w_full().flex_none().px(9).py(5).gap(12).items_start()
-        .when(r > 0, el => el.border_t(1).border_color(t.border))
-        .when(r < b.headerRows, el => el.bg(t.background))
-        .children(cells.map((cell, c) => rich(`ask-c${key}-${r}-${c}`, cell).flex_1().min_w(0).text_size(12.5)
-          .text_color(r < b.headerRows ? t.foreground : t.muted).when(r < b.headerRows, el => el.font_semibold())))));
+    if (b.kind === "table") return tableBlock(t, `ask-c${key}`, b);
     // A picture is copied from the agent's machine the first time the card draws it (images.js); the view redraws once it has arrived.
     const shown = b.kind === "image" ? pictureFor(b.src, s.cwd, s.machine, s.id) : null;
     if (shown?.state === "ready") {

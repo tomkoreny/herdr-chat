@@ -62,6 +62,9 @@ function parseTagged(r, line) {
     const m = { kind: "message", role, phase, text: body };
     if (images) m.images = JSON.parse(decodeURIComponent(images));
     r.added.push(m);
+  } else if (tag === "S") {
+    const [id, html = ""] = rest.split("|");
+    r.added.push({ kind: "card", id: decodeURIComponent(id), text: decodeURIComponent(html) });
   }
 }
 

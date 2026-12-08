@@ -6,6 +6,7 @@ import { switchTo, showView, preferredView, sessionOf, chatKey } from "./common.
 import { target, inputBox, interruptAgent, tellSeen } from "./terminal.js";
 import { SeenTurns, chatOnScreen } from "./model/seen.js";
 import { keyRows, splitCode, splitPictures, withCopyRows, stepRows, stepText, withoutRetracted } from "./model/transcript.js";
+import { cardRows, sectionOpen, sectionBody } from "./model/card.js";
 import { hash } from "./model/hash.js";
 import { Said } from "./model/said.js";
 import { dimmedHighlight } from "./model/highlight.js";
@@ -54,6 +55,8 @@ export default class HerdrChat extends View {
     this.visit = shared("herdr-chat.visit");
     this.seen = new SeenTurns();
     this.said = new Said();
+    // The cards a button of which was clicked: a card's buttons send once.
+    this.sentCards = new Set();
     // `herdr-app check` (the Nix build runs it) loads the mod for real: no reads, timers or theme changes then.
     if (checking()) return;
     this.refresh(cx);
@@ -265,6 +268,7 @@ export default class HerdrChat extends View {
     const shown = withoutRetracted(this.reader.session.messages, this.retracted?.key === this.key ? this.retracted.text : null);
     if (!shown.retracted && this.retracted?.key === this.key) this.retracted = null;
     const rows = withCopyRows(shown.rows, active?.status === "working").flatMap(m => {
+      if (m.kind === "card") return cardRows(m);
       const parts = m.kind === "message" && m.role !== "user" && m.text?.includes("```mermaid") ? splitDiagrams(m.text) : null;
       const pieces = parts ? parts.map(p => p.kind === "diagram" ? { kind: "diagram", text: p.text } : { ...m, text: p.text }) : [m];
       return pieces.flatMap(r => {
@@ -284,19 +288,31 @@ export default class HerdrChat extends View {
     else if (this.note) rows.push({ kind: "note", text: this.note });
     const empty = rows.length === 0 || (rows.length === 1 && rows[0].kind === "note" && !this.reader.session.messages.length);
     keyRows(rows);
-    rows.splice(0, rows.length, ...rows.flatMap(r => r.kind === "tools" && this.reader.session.open[r.key] ? [r, ...stepRows(r)] : [r]));
+    rows.splice(0, rows.length, ...rows.flatMap(r => r.kind === "tools" && this.reader.session.open[r.key] ? [r, ...stepRows(r)]
+      : r.kind === "card" && r.part === "section" && sectionOpen(r, this.reader.session.open) ? [r, sectionBody(r)] : [r]));
+    // A card's buttons send while no message of the person's follows the card and none of them was clicked.
+    const lastOwn = shown.rows.findLastIndex(m => m.kind === "message" && m.role === "user");
+    const liveCards = new Set(shown.rows.slice(lastOwn + 1).filter(m => m.kind === "card" && !this.sentCards.has(m.id)).map(m => m.id));
     const inner = Math.min(COLUMN, Math.max(280, Math.floor(this.width) - 50));
     const { body, measure } = this.list.render(cx, {
       rows, empty, t, inner, zoom: this.zoom, beforeScroll: () => this.noticeVisit(),
       heightKey: m => `${m.key}${this.reader.session.open[m.key] ? ":open" : ""}${m.kind === "diagram" ? `:${diagramFor(m.text, t).state}` : ""}${m.kind === "picture" ? `:${pictureFor(m.src, active?.cwd, active?.machine, m.owner).state}` : ""}`,
       waitsFor: m => (m.kind === "diagram" && diagramFor(m.text, t).state === "queued") || (m.kind === "picture" && pictureFor(m.src, active?.cwd, active?.machine, m.owner).state === "fetching"),
-      row: m => row(m, { t, open: this.reader.session.open, width: this.width, sent: this.composer.sent, machine: active?.machine, cwd: active?.cwd, copied: this.copied }),
+      row: m => row(m, { t, open: this.reader.session.open, width: this.width, sent: this.composer.sent, machine: active?.machine, cwd: active?.cwd, copied: this.copied, liveCards }),
       onItemClick: (key, cx) => {
         const row = rows.find(r => r.key === key);
         if (row?.kind === "code" || row?.kind === "copy") {
           cx.write_to_clipboard(row.text);
           this.copied = key; cx.notify();
           cx.timer.after(1500, cx => { if (this.copied === key) { this.copied = null; cx.notify(); } });
+          return;
+        }
+        if (row?.kind === "card") {
+          if (row.part === "section") { this.reader.session.open[key] = !this.reader.session.open[key]; cx.notify(); }
+          else if (row.part === "button" && liveCards.has(row.card) && !this.sending) {
+            this.composer.sendLine(row.send, cx);
+            if (this.sending) { this.sentCards.add(row.card); cx.notify(); }
+          }
           return;
         }
         const opens = row?.kind === "tools" || (row?.kind === "step" && (this.reader.session.open[key] || stepText(row.call, false).more));

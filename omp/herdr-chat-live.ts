@@ -14,6 +14,11 @@
 // second and set when it changed (herdr-core hands a label on to every client at once). Only in a
 // herdr-core terminal (HC_TERMINAL_ID), and only for a session of its own, not a subagent's.
 //
+// In a herdr-core terminal it also offers the agent a tool, `show`: a card of plain HTML (a title,
+// text, lists, tables, sections that open, buttons that send a message) for the chat, which draws
+// it from the call in the session's log (readers/omp.py, model/card.js). The call itself does
+// nothing; OMP's own terminal shows the card as plain text.
+//
 // Install it in ~/.omp/agent/extensions/. OMP loads extensions when it starts.
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { spawn, spawnSync } from "node:child_process";
@@ -38,8 +43,56 @@ function tail(value: unknown): string {
   return text.length > KEEP ? text.slice(-KEEP) : text;
 }
 
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", nbsp: " " };
+
+function cardText(html: unknown, width: number): string[] {
+  // A card's HTML as rows of plain text no wider than `width`, for OMP's own terminal: a line per block, a table's cells side by side, a
+  // section under its name, a button in brackets.
+  const text = (typeof html === "string" ? html : "")
+    .replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<button\b[^>]*>([\s\S]*?)<\/button\s*>/gi, "\n[ $1 ]\n")
+    .replace(/<\/t[dh]\s*>\s*<t[dh]\b[^>]*>/gi, " │ ")
+    .replace(/<summary\b[^>]*>/gi, "\n▸ ")
+    .replace(/<li\b[^>]*>/gi, "\n• ")
+    .replace(/<\/?(?:br|p|div|h[1-6]|tr|table|ul|ol|pre|details|summary|section|fieldset|legend)\b[^>]*>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_whole, name: string) => ENTITIES[name]);
+  const rows: string[] = [];
+  for (const line of text.split("\n")) {
+    let row = "";
+    for (const word of line.split(/\s+/).filter(Boolean)) {
+      if (row && row.length + 1 + word.length > width) { rows.push(row); row = word; }
+      else row = row ? `${row} ${word}` : word;
+    }
+    if (row) rows.push(row);
+  }
+  return rows;
+}
+
+function offerShow(pi: ExtensionAPI) {
+  // The `show` tool. Its call is all there is to it: the chat reads the HTML from the session's log, and here the card is drawn as text.
+  pi.registerTool({
+    name: "show",
+    label: "Show",
+    description: [
+      "Puts a card in the person's chat: a result worth laying out, such as a summary, a comparison or next steps. Not for questions (use ask).",
+      "`html` is plain semantic HTML. A heading first is the card's title; p, ul, ol, table and pre follow, with code, strong and em in text.",
+      "<details><summary>Name</summary>…</details> is a section the person opens and closes (`open` starts it open).",
+      "<button>Text</button> sends Text as the person's next message (`value` sends other words). No script, style, images or form controls.",
+      "It returns at once: go on with your reply.",
+    ].join(" "),
+    parameters: pi.zod.object({ html: pi.zod.string().describe("The card, as plain semantic HTML") }),
+    loadMode: "essential",
+    approval: "read",
+    execute: async () => ({ content: [{ type: "text", text: "Shown." }] }),
+    renderCall: args => ({ render: (width: number) => cardText(args?.html, width) }),
+    renderResult: () => undefined,
+  });
+}
+
 export default function herdrChatLive(pi: ExtensionAPI) {
   // One copy per session (OMP binds the factory again for each subagent), so this state is the session's own.
+  if (process.env.HC_TERMINAL_ID) offerShow(pi);
   let file = "";
   let live: Live = { kind: "idle" };
   let pending = false;

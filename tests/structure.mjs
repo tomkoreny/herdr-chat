@@ -16,7 +16,7 @@ const HOST = {
   "components/ask-form.js": ["sending", "width", "height", "zoom", "list.following", "list.follow"],
   "components/composer.js": ["sending", "note", "key", "list.following", "list.follow", "card.choices", "card.stillCurrent", "card.stepAside", "card.formWaits", "card.blocksMessage", "card.lookAgain", "stop", "stopping"],
   "components/session-reader.js": ["card.read", "list.following", "list.follow", "watched"],
-  "components/skill-menu.js": ["input", "keepDraft", "sendCommand"],
+  "components/skill-menu.js": ["input", "keepDraft", "sendLine"],
 };
 for (const [file, allowed] of Object.entries(HOST)) {
   const used = [...new Set([...read(file).matchAll(/this\.host\.(\w+)(?:\.(\w+))?/g)].map(m => {
