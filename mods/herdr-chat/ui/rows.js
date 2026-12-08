@@ -137,7 +137,7 @@ function cardBlock(b, id, t) {
 function cardRow(m, { t, open, liveCards }) {
   // One row of the card a `show` call put up (model/card.js). A list row takes one click, so a card is a run of rows in one frame: its head
   // (the title and what stands under it), a section's title (a click opens it: onItemClick in main.js), an opened section's body, a button
-  // (a click sends what it says, while the card is one of `liveCards`) and its foot.
+  // (a click sends what it says, all of which it shows, while the card is one of `liveCards`) and its foot.
   const id = `card-${m.key}`, frame = () => div().w_full().border_x(1).border_color(t.border).bg(t.surface);
   const blocks = () => m.blocks.map((b, i) => cardBlock(b, `${id}-b${i}`, t));
   if (m.part === "head") return div().w_full().pt(8).child(frame().rounded_t(10).border_t(1).px(14).pt(12).pb(4)
@@ -153,10 +153,10 @@ function cardRow(m, { t, open, liveCards }) {
       .child(div().flex_1().min_w(0).truncate().text_size(13.5).text_color(shown ? t.foreground : t.muted).child(m.title)));
   }
   const live = liveCards.has(m.card);
-  return frame().px(14).py(3).child(h_flex().id(id).w_full().h(32).px(12).gap(8).items_center().rounded(8).border_1()
+  return frame().px(14).py(3).child(h_flex().id(id).w_full().min_h(32).px(12).py(6).gap(8).items_center().rounded(8).border_1()
     .border_color(live ? t.accent : t.border).text_size(13).text_color(live ? t.foreground : t.dim)
     .when(live, el => el.cursor_pointer().hover(s => s.bg(t.hover)))
-    .child(div().flex_1().min_w(0).truncate().child(m.label))
+    .child(div().flex_1().min_w(0).child(m.label))
     .child(icon("arrow-up", 13, live ? t.accent : t.dim)));
 }
 

@@ -310,7 +310,7 @@ export default class HerdrChat extends View {
         if (row?.kind === "card") {
           if (row.part === "section") { this.reader.session.open[key] = !this.reader.session.open[key]; cx.notify(); }
           else if (row.part === "button" && liveCards.has(row.card) && !this.sending) {
-            this.composer.sendLine(row.send, cx);
+            this.composer.sendLine(row.label, cx);
             if (this.sending) { this.sentCards.add(row.card); cx.notify(); }
           }
           return;
