@@ -123,8 +123,11 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
   (`prompt.boxed`). While OMP says it waits on a choice (a tool approval, a confirmation, a plan's
   review, an extension's list such as its prompt to spend a saved rate-limit reset), the card lists
   the box's choices, each with the description OMP draws under it, under its title and what it says,
-  and a click moves the cursor there and presses Enter. A box without choices shows as its own
-  lines, with key buttons: a text box; a console waiting for input (`bash` with `pty`), which OMP
+  and a click moves the cursor there and presses Enter. A list too long for its dialog shows as the
+  window of it the dialog shows: the card says whether more choices lie above or below it and gives
+  ↑ and ↓ to move it, and the count under the window ("(3/20)  Type to search") is no choice. A box
+  without choices shows as its own lines, with key buttons: a text box; a console waiting for
+  input (`bash` with `pty`), which OMP
   reports as working; and a picker a command run from the chat opened (`/settings`, `/resume`,
   `/tree`, `/model`), which OMP doesn't report at all, so an idle OMP's screen is read after such a
   command and for as long as the box stays. A message from the reply box isn't typed into a list
@@ -384,6 +387,8 @@ to try the mod in (see Notes for building it).
   the review in the terminal.
 - OMP's prompt to spend a saved rate-limit reset shows as a card with its four choices and their
   descriptions, and a click on one answers it in the terminal.
+- An OMP list longer than its dialog shows as a card with the choices in its window and says where
+  the rest lie; the count under the window isn't one of the choices.
 - In the harness (`scripts/harness.sh`), `log | grep '\[herdr-chat\]'` shows: one read for a reply
   an agent on `far` writes and marks, none for a status it reports once it has marked its log, a
   read of that agent alone when another one's status changes, and none at all while the window is

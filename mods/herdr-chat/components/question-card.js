@@ -35,6 +35,13 @@ function stacked(o) {
   return o.desc.length > 0 && o.label.length + o.desc.join(" ").length > ROW_CHARS;
 }
 
+function moreChoices(q) {
+  // Where the choices a list's window hides are and how to reach them, or "" when it hides none.
+  if (q.earlier && q.more) return "More choices above and below: use ↑ and ↓ or open the terminal.";
+  if (q.earlier) return "More choices above: use ↑ or open the terminal.";
+  return q.more ? "More choices below: use ↓ or open the terminal." : "";
+}
+
 function bodyHeight(q) {
   // The height of a prompt's answers and options, up to where they scroll.
   const shown = q.options.filter(o => !o.next);
@@ -352,7 +359,7 @@ export class QuestionCard {
           .child(v_flex().flex_none().font_family(mono()).text_size(11.5).text_color(t.foreground)
             .children(q.preview.text.map(line => div().flex_none().min_h(16).whitespace_nowrap().child(line || " "))))
           .when(q.preview.hidden > 0, el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${q.preview.hidden} more line${q.preview.hidden === 1 ? "" : "s"} hidden: open the terminal to read them`))))))
-        .when(q.more, el => el.child(div().text_size(11.5).text_color(t.dim).child("More choices below: use ↓ or open the terminal."))))
+        .when(Boolean(moreChoices(q)), el => el.child(div().text_size(11.5).text_color(t.dim).child(moreChoices(q)))))
       .when(Boolean(leave), el => el
         .child(div().text_size(13).text_color(t.foreground).child(`Allow ${leave.tool || "this call"}?`))
         .when(Boolean(leave.what), el => el.child(div().id("approval-what").flex_none().w_full().h(textHeight(leave.what, 17, 180)).overflow_y_scrollbar().px(10).py(8).rounded(8).bg(t.background)
@@ -374,7 +381,7 @@ export class QuestionCard {
         .when(Boolean(leave), el => el
           .child(keyButton(t, "k-approve", "Approve", (_e, cx) => this.approve(leave.id, cx), true))
           .child(keyButton(t, "k-deny", "Deny", (_e, cx) => this.press("esc", cx))))
-        .when(!leave && (!q || q.more || Boolean(q.preview)), el => el.child(key("k-up", "↑", "up")).child(key("k-down", "↓", "down")))
+        .when(!leave && (!q || q.more || q.earlier || Boolean(q.preview)), el => el.child(key("k-up", "↑", "up")).child(key("k-down", "↓", "down")))
         .when(!leave && !q, el => el.child(key("k-enter", "Enter", "enter")))
         .when(!leave, el => el.child(key("k-esc", "Esc", "esc")))
         .when(Boolean(q?.options.some(o => o.next)), el => el.child(keyButton(t, "k-next", "Next →", (_e, cx) => this.choose(q.options.findIndex(o => o.next), cx), true)))
