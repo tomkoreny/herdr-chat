@@ -54,7 +54,10 @@ status bar) with the chat and the terminal sharing the work area.
   - while the agent works, an accent spark and its live status; on OMP with its extension (see
     Install), what it is doing right now under it: "Thinking…" with the end of the thought,
     "Writing…" with the end of the reply, or the tool and its intent with the last lines of its
-    output, in a box of fixed height whose newest lines stay at the bottom;
+    output, in a box of fixed height whose newest lines stay at the bottom; while OMP waits on
+    background jobs (`wait`), the jobs as its terminal shows them: each one's state, kind, title and
+    id, the figure it's at and how long it has run, with the first meter of the widget OMP keeps of
+    its output drawn as a bar, its stats and the stage it's at;
   - OMP's to-do list and subagents in a card above the reply box, as OMP's TUI shows them above its
     prompt: the tasks closed of all with a bar, the active phase (Roman-numbered) with its tasks
     (ticked, turning while in progress, crossed out when abandoned) and the phases after it with
@@ -348,7 +351,8 @@ to try the mod in (see Notes for building it).
   `skills.commands`; the adapter's `status` names the commands the status line's model and level
   run. An adapter's `live` names the file, in the folder named after the session's log, where the
   agent keeps what it is doing right now (`model/live.js` reads it: `kind` thinking, text, call,
-  tool or idle, with `tool`, `intent` and `text`); the chat reads it every 0.3 s while the agent
+  tool or idle, with `tool`, `intent` and `text`, and `jobs`, the background jobs a tool's update
+  reports, as OMP's `wait` does); the chat reads it every 0.3 s while the agent
   works (1 s on another machine, 3 s while there is no file). OMP writes it through
   `omp/herdr-chat-live.ts`, since OMP logs a message only once it ends. An agent on another machine
   can also say when its logs grow, so the chat needn't ask: a label `herdr-chat.log` on its own
@@ -389,6 +393,8 @@ to try the mod in (see Notes for building it).
   descriptions, and a click on one answers it in the terminal.
 - An OMP list longer than its dialog shows as a card with the choices in its window and says where
   the rest lie; the count under the window isn't one of the choices.
+- While OMP waits on a background job, the job shows under the working spark with its widget's
+  progress, as OMP's terminal shows it, and its running time moves on with the clock.
 - In the harness (`scripts/harness.sh`), `log | grep '\[herdr-chat\]'` shows: one read for a reply
   an agent on `far` writes and marks, none for a status it reports once it has marked its log, a
   read of that agent alone when another one's status changes, and none at all while the window is

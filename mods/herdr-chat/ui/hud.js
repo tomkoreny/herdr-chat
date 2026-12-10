@@ -3,9 +3,9 @@ import { v_flex, h_flex } from "gpui-base";
 import { ICONS } from "../common.js";
 import { COLUMN, icon } from "./primitives.js";
 
-function spinner(t, size) { return svg(`${ICONS}/spinner.svg`).size(size).flex_none().text_color(t.accent).spin(900); }
+export function spinner(t, size) { return svg(`${ICONS}/spinner.svg`).size(size).flex_none().text_color(t.accent).spin(900); }
 
-function slot(child) {
+export function slot(child) {
   // A fixed-width column for a row's glyph, so the texts line up.
   return div().w(14).h(20).flex_none().flex().items_center().justify_center().child(child);
 }
