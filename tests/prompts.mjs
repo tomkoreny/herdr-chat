@@ -195,6 +195,18 @@ check("OMP: Enter answers a confirmation, so a typed message isn't for it", conf
 const review = parsePrompt(omp, shown("omp19-plan-review"));
 check("OMP: a plan's review, its top cut off by the screen's end, keeps its choices and not its model slider",
   labels(review) === "Approve and execute,Approve and compact context,Approve and keep context (~29k / 500k),Save" && review.question[0] === "Plan mode - next step" && review.takesText === false);
+// OMP 19.4's prompt to spend a saved reset: an extension's list, each choice with a description under it.
+const reset = parsePrompt(omp, shown("omp19-reset"));
+check("OMP: a list whose choices have descriptions is a question, each description kept with its choice",
+  labels(reset) === "Not now,Redeem once,Always redeem,Never redeem" && reset.options.map(o => o.selected).join() === "true,false,false,false"
+  && reset.options[0].desc.join() === "Do not redeem; ask again next time." && reset.options[3].desc.join() === "Do not redeem, and set claudeResets.autoRedeemWeekly to no.");
+check("OMP: it asks with its title, what it says above it, and a typed message isn't for it",
+  reset?.question.at(-1) === "Spend a saved Claude rate-limit reset?" && reset.question[0].startsWith("dev@example.co.uk") && reset.question.length === 3 && reset.takesText === false);
+check("OMP: a described choice is reached with arrows past the descriptions", keysFor(omp, reset, 2).join() === "down,down,enter");
+const resetLower = parsePrompt(omp, shown("omp19-reset").replace("\uf054 Not now", "  Not now").replace("   Always redeem", " \uf054 Always redeem"));
+check("OMP: with the cursor further down, the descriptions above it stay with their choices",
+  labels(resetLower) === labels(reset) && resetLower.options[2].selected && resetLower.options[1].desc.join() === "Redeem now without changing settings."
+  && keysFor(omp, resetLower, 0).join() === "up,up,enter");
 const console19 = shown("omp19-console");
 check("OMP: a console waiting for input has no choices but is a prompt, which other agents' footers don't make it",
   parsePrompt(omp, console19) === null && looksLikePrompt(console19, omp) && !looksLikePrompt(console19));
