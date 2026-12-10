@@ -207,6 +207,20 @@ const resetLower = parsePrompt(omp, shown("omp19-reset").replace("\uf054 Not now
 check("OMP: with the cursor further down, the descriptions above it stay with their choices",
   labels(resetLower) === labels(reset) && resetLower.options[2].selected && resetLower.options[1].desc.join() === "Redeem now without changing settings."
   && keysFor(omp, resetLower, 0).join() === "up,up,enter");
+// OMP 19.4's lists too long for its dialog: a window of the list, with a count under it.
+const listTop = parsePrompt(omp, shown("omp19-list-top"));
+check("OMP: the count under a list's window is no choice, and the list says it goes on below",
+  listTop?.options.length === 15 && listTop.options.at(-1).label === "Option 15" && listTop.more === true && listTop.earlier === false);
+const listEnd = parsePrompt(omp, shown("omp19-list-end"));
+check("OMP: scrolled to its end, the list says it goes on above, its choices numbered by their place in the whole list",
+  listEnd?.options[0].label === "Option 2" && listEnd.options[0].n === 2 && listEnd.options.at(-1).n === 16 && listEnd.options.at(-1).selected
+  && listEnd.earlier === true && listEnd.more === false);
+check("OMP: a choice in the window is reached with arrows from the cursor", keysFor(omp, listEnd, 0).join() === [...Array(14).fill("up"), "enter"].join());
+const listDescribed = parsePrompt(omp, shown("omp19-list-described"));
+check("OMP: a list that shows only the description under its cursor keeps that one, and hides no choice",
+  labels(listDescribed) === "Red,Orange,Yellow,Green,Blue,Indigo,Violet,Black,White,Grey,Brown" && listDescribed.options[8].selected
+  && listDescribed.options[8].desc.join() === "The colour white, as the rainbow has it." && listDescribed.options.every((o, i) => i === 8 || !o.desc.length)
+  && listDescribed.more === false && listDescribed.earlier === false);
 const console19 = shown("omp19-console");
 check("OMP: a console waiting for input has no choices but is a prompt, which other agents' footers don't make it",
   parsePrompt(omp, console19) === null && looksLikePrompt(console19, omp) && !looksLikePrompt(console19));

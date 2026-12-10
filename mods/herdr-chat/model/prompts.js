@@ -16,6 +16,9 @@ const TOOL_BOX = /^\s*╭─{2,}\s/;
 const KEY_HINT = /↑\/↓|(?:⏎|⎋|␣|\bEsc\b|\bEnter\b|[\uE000-\uF8FF]|[\u{F0000}-\u{FFFFD}])[:\s]\s*(?:to\s+)?(?:navigate|select|choose|confirm|cancel|close|deny|change|switch|submit|next|force-kill)\b/iu;
 const CURSOR_ROW = /^(\s*)(?:[❯›>▸➤→]|[\uE000-\uF8FF]|[\u{F0000}-\u{FFFFD}])\s(\S.*)$/u;
 const CHOICE = /^[\p{L}\p{N}"'`(\[]/u;
+// The row under a list OMP shows a window of (a list too long for its dialog, or one that hides its descriptions): where the cursor is in
+// the whole list and how long that is, "(3/20)  Type to search", or "(2/5 of 20)  Search: …" while it's filtered. It's no choice.
+const LIST_COUNT = /^\s*\((\d+)\/(\d+)(?: of \d+)?\)\s+(?:Type to search|Search:)/;
 
 export function promptText(screen) {
   // A screen's end as prompts are judged on: its lines with a picture's cells (kitty's placeholder characters, several to a cell) as one word, without the
@@ -93,7 +96,8 @@ function parseBoxed(screen) {
   // label's row followed by its description's, indented two further (OMP's prompt to spend a saved reset, an extension's list). Null
   // for a box without key hints at its foot or without such rows (a console, a text box, a picker's table), and for the form the
   // harness logs (`Ask`), which the card draws from the log. `takesText`: whether the dialog takes what's typed (an approval, which a
-  // message denies); in the others Enter picks the row under the cursor, whatever was typed.
+  // message denies); in the others Enter picks the row under the cursor, whatever was typed. `more` and `earlier`: whether the list
+  // goes on below or above the window the dialog shows of it, whose choices are numbered by their place in the whole list.
   const box = boxOf(screen);
   if (!box?.hints || box.title === "Ask") return null;
   const rows = box.sections.at(-1);
@@ -101,7 +105,7 @@ function parseBoxed(screen) {
     const cursor = CURSOR_ROW.exec(rows[y]);
     if (!cursor || !CHOICE.test(cursor[2])) continue;
     const indent = " ".repeat(cursor[1].length + 2);
-    const choice = l => l.startsWith(indent) && CHOICE.test(l.slice(indent.length));
+    const choice = l => l.startsWith(indent) && CHOICE.test(l.slice(indent.length)) && !LIST_COUNT.test(l);
     const described = l => l.startsWith(`${indent}  `) && Boolean(l.trim());
     let from = y, to = y;
     while (from > 0 && (choice(rows[from - 1]) || described(rows[from - 1]))) from--;
@@ -113,9 +117,13 @@ function parseBoxed(screen) {
       else options.at(-1).desc.push(rows[i].trim());
     }
     if (options.length < 2) continue;
+    const count = LIST_COUNT.exec(rows[to + 1] ?? "");
+    const earlier = count ? Number(count[1]) - 1 - options.findIndex(o => o.selected) : 0;
+    const later = count ? Number(count[2]) - earlier - options.length : 0;
+    for (const o of options) o.n += earlier;
     const above = rows.slice(0, from).map(l => l.trim()).filter(Boolean).slice(-8);
     const question = [...above.slice(box.title ? 0 : 1), box.title || above[0] || ""];
-    return { question, tabs: null, steps: [], review: null, options, multi: false, more: false, preview: null,
+    return { question, tabs: null, steps: [], review: null, options, multi: false, more: later > 0, earlier: earlier > 0, preview: null,
       takesText: /\btype to deny\b/i.test(box.hints), sig: JSON.stringify([question, options.map(o => o.label)]) };
   }
   return null;
