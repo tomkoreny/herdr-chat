@@ -6,8 +6,11 @@
 // rewritten at most four times a second while the agent works and set idle when its turn ends:
 //
 //   {"v": 1, "at": <ms>, "kind": "thinking" | "text" | "call" | "tool" | "idle",
-//    "tool": "<tool name>", "intent": "<its intent>", "text": "<the last 2000 characters>"}
+//    "tool": "<tool name>", "intent": "<its intent>", "text": "<the last 2000 characters>",
+//    "jobs": [<the background jobs a tool's update reports, see jobsOf>]}
 //
+// The jobs are those `wait` reports while it waits on them, each with the widget OMP keeps of its
+// output (a title, a headline, meters, stats), so the chat can show them as OMP's terminal does.
 // It also tells herdr-core when the session's logs grow, so a chat on another machine, which can't
 // watch them, reads them then instead of asking every few seconds: their size as a label on OMP's
 // own terminal, `herdr-chat.log=<the log's bytes>.<its subagents' logs' bytes>`, looked at twice a
@@ -24,9 +27,11 @@ const EVERY = 250;
 const KEEP = 2000;
 const MARK_EVERY = 500;
 const MARK = "herdr-chat.log";
+const JOBS_KEPT = 9;
+const JOB_TEXT = 200;
 
-type Live = { kind: "thinking" | "text" | "call" | "tool" | "idle"; tool?: string; intent?: string; text?: string };
 type Fields = Record<string, unknown>;
+type Live = { kind: "thinking" | "text" | "call" | "tool" | "idle"; tool?: string; intent?: string; text?: string; jobs?: Fields[] };
 
 function isFields(value: unknown): value is Fields {
   return typeof value === "object" && value !== null;
@@ -36,6 +41,28 @@ function tail(value: unknown): string {
   // The end of a streamed text, as much as the chat may show.
   const text = typeof value === "string" ? value : "";
   return text.length > KEEP ? text.slice(-KEEP) : text;
+}
+
+export function jobsOf(value: unknown): Fields[] | undefined {
+  // The background jobs a tool's update reports (`wait`'s, while it waits on them) as the chat draws them: each one's id, kind, state,
+  // name, times and the widget OMP keeps of its output. Left out: what's meant for the model (a finished job's output), a sparkline's
+  // tooltips, and all but the first line of a name (a bash job's is its command). Undefined when the update reports none.
+  if (!Array.isArray(value)) return undefined;
+  const text = (v: unknown) => (typeof v === "string" ? v.split("\n", 1)[0].slice(0, JOB_TEXT) : undefined);
+  const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+  return value.filter(isFields).slice(0, JOBS_KEPT).map(job => {
+    const widget = isFields(job.widget) ? job.widget : undefined;
+    return {
+      id: text(job.id), type: text(job.type), status: text(job.status), label: text(job.label), intent: text(job.intent),
+      durationMs: number(job.durationMs), startedAtMs: number(job.startedAtMs), stage: text(job.stage),
+      completionPercent: number(job.completionPercent),
+      widget: widget && {
+        title: text(widget.title), state: text(widget.state), stage: text(widget.stage),
+        headline: isFields(widget.headline) ? widget.headline : undefined,
+        blocks: Array.isArray(widget.blocks) ? widget.blocks.filter(isFields).map(({ tips: _tips, ...block }) => block) : [],
+      },
+    };
+  });
 }
 
 export default function herdrChatLive(pi: ExtensionAPI) {
@@ -161,6 +188,8 @@ export default function herdrChatLive(pi: ExtensionAPI) {
     const result: unknown = event.partialResult;
     const content = isFields(result) && Array.isArray(result.content) ? result.content : [];
     entry.text = tail(content.map(c => (isFields(c) && c.type === "text" && typeof c.text === "string" ? c.text : "")).join("\n"));
+    const jobs = isFields(result) && isFields(result.details) ? jobsOf(result.details.jobs) : undefined;
+    if (jobs) entry.jobs = jobs;
     running.delete(id);
     running.set(id, entry);
     show(entry);

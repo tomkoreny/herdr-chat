@@ -15,7 +15,7 @@ import { hud } from "./ui/hud.js";
 import { COLUMN, programIcon, paneButtons, statusBadge, viewToggle, clock } from "./ui/primitives.js";
 import { todoView, agentsView } from "./model/hud.js";
 import { liveView } from "./model/live.js";
-import { liveTail } from "./ui/live.js";
+import { liveTail, liveJobs } from "./ui/live.js";
 import { diagramFor, renderQueuedDiagrams, hasQueuedDiagrams, splitDiagrams } from "./diagrams.js";
 import { canMirror } from "./harnesses/index.js";
 import { isHeader, terminalHeader } from "./header.js";
@@ -78,6 +78,9 @@ export default class HerdrChat extends View {
       const cue = this.reader.readCue();
       if (cue !== this.shownCue) { this.shownCue = cue; cx.notify(); }
       if (picturesChanged() !== this.picturesSeen) { this.picturesSeen = picturesChanged(); cx.notify(); }
+      // The running times of the jobs an agent waits on move with the clock, not only when OMP reports news of them.
+      const jobTimes = this.reader.session.live?.jobs ? liveView(this.reader.session.live).jobs.items.map(j => j.time).join() : "";
+      if (jobTimes !== this.jobTimes) { this.jobTimes = jobTimes; cx.notify(); }
       if (shared("herdr-chat.mode") !== "chat") return;
       if (hasQueuedDiagrams() && !this.drawingDiagram) {
         this.drawingDiagram = true;
@@ -229,7 +232,8 @@ export default class HerdrChat extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(13.5).text_color(t.muted)
           .loop("opacity", { from: 0.55, to: 1, period: 1600 })
           .child(said + (cue === "checking" ? " · checking for new messages" : "")));
-      return live?.lines.length ? v_flex().w_full().max_w(COLUMN).gap(4).child(spark).child(liveTail(t, live)) : spark;
+      const below = live?.jobs ? liveJobs(t, live.jobs) : live?.lines.length ? liveTail(t, live) : null;
+      return below ? v_flex().w_full().max_w(COLUMN).gap(4).child(spark).child(below) : spark;
     }
     if (cue === "checking") return h_flex().w_full().max_w(COLUMN).h(26).gap(8).items_center()
       .child(div().size(8).mx(3).rounded(4).flex_none().bg(t.accent).loop("opacity", { from: 0.25, to: 1, period: 900 }))
