@@ -121,7 +121,8 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
   so it isn't typed into the form). On Windows the card shows the screen's last lines instead.
 - **OMP's other prompts:** OMP draws them in a box, and the card reads the box off the screen
   (`prompt.boxed`). While OMP says it waits on a choice (a tool approval, a confirmation, a plan's
-  review, an extension's list), the card lists the box's choices under its title and what it says,
+  review, an extension's list such as its prompt to spend a saved rate-limit reset), the card lists
+  the box's choices, each with the description OMP draws under it, under its title and what it says,
   and a click moves the cursor there and presses Enter. A box without choices shows as its own
   lines, with key buttons: a text box; a console waiting for input (`bash` with `pty`), which OMP
   reports as working; and a picker a command run from the chat opened (`/settings`, `/resume`,
@@ -381,6 +382,8 @@ to try the mod in (see Notes for building it).
   the terminal, and a message sent while a confirmation shows stays in the reply box.
 - An OMP plan's review shows the plan's text above its choices, and a click on a choice answers
   the review in the terminal.
+- OMP's prompt to spend a saved rate-limit reset shows as a card with its four choices and their
+  descriptions, and a click on one answers it in the terminal.
 - In the harness (`scripts/harness.sh`), `log | grep '\[herdr-chat\]'` shows: one read for a reply
   an agent on `far` writes and marks, none for a status it reports once it has marked its log, a
   read of that agent alone when another one's status changes, and none at all while the window is

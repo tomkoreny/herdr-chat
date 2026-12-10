@@ -1,0 +1,33 @@
+
+                                           ████████████
+                                              ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                              ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                              ▒▒  ██                  █
+                                                  ██       v19.4.11-canary.1
+
+                           Tip: Find out which model you emotionally abuse the most with `omp
+                                                         stats`
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Update Available
+ New version 19.4.11 is available. Run: omp update
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+╭─ Spend a saved Claude rate-limit reset? ─────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                      │
+│ dev@example.co.uk (dev@example.co.uk's Organization): One full limit reset (November 2026) expires in 2h47m; Claude  │
+│ Fable weekly is 100% used. This grant permits early use before the covered window is fully blocked.                  │
+│                                                                                                                      │
+│   Not now                                                                                                           │
+│      Do not redeem; ask again next time.                                                                             │
+│    Redeem once                                                                                                       │
+│      Redeem now without changing settings.                                                                           │
+│    Always redeem                                                                                                     │
+│      Redeem now and set claudeResets.autoRedeemWeekly to yes.                                                        │
+│    Never redeem                                                                                                      │
+│      Do not redeem, and set claudeResets.autoRedeemWeekly to no.                                                     │
+│                                                                                                                      │
+│ ↑/↓ navigate  󰌑 select  󱊷 cancel                                                                                     │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ 󰵗 · 󰪣 Haiku 4.5  ·  hc-reset-harness/work/s0 ·  11.2%/200K 󰁨 · 󰙺

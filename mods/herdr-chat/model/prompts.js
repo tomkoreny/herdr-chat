@@ -89,10 +89,11 @@ function boxOf(screen) {
 }
 
 function parseBoxed(screen) {
-  // A boxed harness's dialog as a question with its choices: the rows that end its last section, one of them under the cursor. Null for a
-  // box without key hints at its foot or without such rows (a console, a text box, a picker's table), and for the form the harness logs
-  // (`Ask`), which the card draws from the log. `takesText`: whether the dialog takes what's typed (an approval, which a message denies);
-  // in the others Enter picks the row under the cursor, whatever was typed.
+  // A boxed harness's dialog as a question with its choices: the rows that end its last section, one of them under the cursor, each
+  // label's row followed by its description's, indented two further (OMP's prompt to spend a saved reset, an extension's list). Null
+  // for a box without key hints at its foot or without such rows (a console, a text box, a picker's table), and for the form the
+  // harness logs (`Ask`), which the card draws from the log. `takesText`: whether the dialog takes what's typed (an approval, which a
+  // message denies); in the others Enter picks the row under the cursor, whatever was typed.
   const box = boxOf(screen);
   if (!box?.hints || box.title === "Ask") return null;
   const rows = box.sections.at(-1);
@@ -101,11 +102,17 @@ function parseBoxed(screen) {
     if (!cursor || !CHOICE.test(cursor[2])) continue;
     const indent = " ".repeat(cursor[1].length + 2);
     const choice = l => l.startsWith(indent) && CHOICE.test(l.slice(indent.length));
+    const described = l => l.startsWith(`${indent}  `) && Boolean(l.trim());
     let from = y, to = y;
-    while (from > 0 && choice(rows[from - 1])) from--;
-    while (to < rows.length - 1 && choice(rows[to + 1])) to++;
-    if (from === to) continue;
-    const options = rows.slice(from, to + 1).map((l, i) => ({ n: i + 1, label: (from + i === y ? cursor[2] : l).trim(), desc: [], selected: from + i === y }));
+    while (from > 0 && (choice(rows[from - 1]) || described(rows[from - 1]))) from--;
+    while (!choice(rows[from]) && from < y) from++;
+    while (to < rows.length - 1 && (choice(rows[to + 1]) || described(rows[to + 1]))) to++;
+    const options = [];
+    for (let i = from; i <= to; i++) {
+      if (i === y || choice(rows[i])) options.push({ n: options.length + 1, label: (i === y ? cursor[2] : rows[i]).trim(), desc: [], selected: i === y });
+      else options.at(-1).desc.push(rows[i].trim());
+    }
+    if (options.length < 2) continue;
     const above = rows.slice(0, from).map(l => l.trim()).filter(Boolean).slice(-8);
     const question = [...above.slice(box.title ? 0 : 1), box.title || above[0] || ""];
     return { question, tabs: null, steps: [], review: null, options, multi: false, more: false, preview: null,

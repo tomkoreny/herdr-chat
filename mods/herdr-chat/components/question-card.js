@@ -23,10 +23,11 @@ const IDLE_READ_EVERY = 1500;
 
 const waiting = t => t.status === "blocked" || t.status === "working";
 
-function textHeight(text, line, most) {
-  // The height for `text` in a box that scrolls from `most` on, at `line` a row (a long row counted as the rows it wraps to).
+function textHeight(text, line, most, pad = 18) {
+  // The height for `text` in a box that scrolls from `most` on, at `line` a row (a long row counted as the rows it wraps to), with `pad`
+  // for its padding.
   const rows = text.split("\n").reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / ROW_CHARS)), 0);
-  return Math.min(most, rows * line + 18);
+  return Math.min(most, rows * line + pad);
 }
 
 function stacked(o) {
@@ -311,7 +312,7 @@ export class QuestionCard {
               .child(s.label);
           }))
           .child(key("k-forward", "→", "right"))))
-        .when(q.question.length > 1, el => el.child(div().flex_none().h(Math.min(90, q.question.slice(0, -1).length * 17 + 10)).overflow_y_scrollbar().px(8).py(4).rounded(6).bg(t.background)
+        .when(q.question.length > 1, el => el.child(div().flex_none().h(textHeight(q.question.slice(0, -1).join("\n"), 17, 90, 10)).overflow_y_scrollbar().px(8).py(4).rounded(6).bg(t.background)
           .font_family(mono()).text_size(11).text_color(t.muted).child(q.question.slice(0, -1).join("\n"))))
         .child(div().text_size(13).text_color(t.foreground).child(q.question.at(-1) ?? ""))
         .when(Boolean(plan), el => el.child(this.planText(t, plan)))
