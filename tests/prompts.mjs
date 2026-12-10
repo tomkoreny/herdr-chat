@@ -216,6 +216,7 @@ check("OMP: scrolled to its end, the list says it goes on above, its choices num
   listEnd?.options[0].label === "Option 2" && listEnd.options[0].n === 2 && listEnd.options.at(-1).n === 16 && listEnd.options.at(-1).selected
   && listEnd.earlier === true && listEnd.more === false);
 check("OMP: a choice in the window is reached with arrows from the cursor", keysFor(omp, listEnd, 0).join() === [...Array(14).fill("up"), "enter"].join());
+check("OMP: scrolling a list doesn't change which question it is", listEnd.sig === listTop.sig && listEnd.sig !== reset.sig);
 const listDescribed = parsePrompt(omp, shown("omp19-list-described"));
 check("OMP: a list that shows only the description under its cursor keeps that one, and hides no choice",
   labels(listDescribed) === "Red,Orange,Yellow,Green,Blue,Indigo,Violet,Black,White,Grey,Brown" && listDescribed.options[8].selected
