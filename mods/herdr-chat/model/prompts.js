@@ -97,7 +97,8 @@ function parseBoxed(screen) {
   // for a box without key hints at its foot or without such rows (a console, a text box, a picker's table), and for the form the
   // harness logs (`Ask`), which the card draws from the log. `takesText`: whether the dialog takes what's typed (an approval, which a
   // message denies); in the others Enter picks the row under the cursor, whatever was typed. `more` and `earlier`: whether the list
-  // goes on below or above the window the dialog shows of it, whose choices are numbered by their place in the whole list.
+  // goes on below or above the window the dialog shows of it, whose choices are numbered by their place in the whole list. Such a
+  // list is told apart by its question and length, not by the choices in its window, which change as it scrolls.
   const box = boxOf(screen);
   if (!box?.hints || box.title === "Ask") return null;
   const rows = box.sections.at(-1);
@@ -124,7 +125,7 @@ function parseBoxed(screen) {
     const above = rows.slice(0, from).map(l => l.trim()).filter(Boolean).slice(-8);
     const question = [...above.slice(box.title ? 0 : 1), box.title || above[0] || ""];
     return { question, tabs: null, steps: [], review: null, options, multi: false, more: later > 0, earlier: earlier > 0, preview: null,
-      takesText: /\btype to deny\b/i.test(box.hints), sig: JSON.stringify([question, options.map(o => o.label)]) };
+      takesText: /\btype to deny\b/i.test(box.hints), sig: JSON.stringify([question, count ? Number(count[2]) : options.map(o => o.label)]) };
   }
   return null;
 }
