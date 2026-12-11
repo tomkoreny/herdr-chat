@@ -19,15 +19,12 @@ export class Dictation {
     // The click blurs the reply box. Give it back the Escape binding during capture.
     this.focus();
     const id = randomUUID();
-    const job = this.job = { owner, dir: `/tmp/herdr-chat-${id}`, phase: "starting" };
+    const job = this.job = { id, owner, dir: `/tmp/herdr-chat-${id}`, phase: "starting" };
     cx.notify();
     cx.spawn(async cx => {
       let result;
       try {
-        // Deliberately local, even when the target terminal is on another machine.
-        // Leave the helper time to close OMP after its own startup, recording and flush limits.
-        const r = await python([modFile("harnesses/omp-dictation.py"), id], { timeout: 555000 });
-        result = r.code === 0 ? JSON.parse(r.stdout) : { error: "Couldn't run the dictation helper." };
+        result = await this.capture(job, cx);
       } catch (e) { result = { error: String(e?.message ?? e) }; }
       if (this.job !== job) return;
       this.job = null;
@@ -36,34 +33,40 @@ export class Dictation {
       else this.note("No speech detected.", owner, cx);
       cx.notify();
     });
-    cx.spawn(async cx => {
-      // Acknowledge startup before recording. Keep the lease alive only for
-      // this view: after a reload the old cx can no longer wake this loop.
-      let lease = "", next = 0;
-      while (this.job === job) {
-        if (job.phase === "starting") {
-          const state = await readTextFile(`${job.dir}/state`);
-          if (this.job !== job) return;
-          if (!state) { await cx.sleep(100); continue; }
-          if (state === "recording") {
-            job.phase = state;
-            job.since = Date.now();
-          }
-        }
-        if (Date.now() >= next) {
-          const value = String(Date.now());
-          // Cleanup can win the race with a final heartbeat. The helper
-          // reports its own result, including a lost lease, on stdout.
-          try { await writeTextFile(`${job.dir}/lease`, value, lease); }
-          catch { return; }
-          lease = value;
-          next = Date.now() + 1000;
-        }
-        if (this.job !== job) return;
-        if (job.phase === "recording") cx.notify();
-        await cx.sleep(job.phase === "starting" ? 100 : 1000);
+  }
+
+  async capture(job, cx) {
+    // Always run locally, even for a remote terminal. The worker outlives
+    // Herdr's short launch call, but never a lost lease from this view.
+    const helper = modFile("harnesses/omp-dictation.py");
+    const start = await python([helper, "start", job.id]);
+    if (start.code !== 0) throw new Error("Couldn't start the dictation helper.");
+    let lease = "", next = 0, lastState = "", changed = Date.now();
+    while (this.job === job) {
+      const state = await readTextFile(`${job.dir}/state`);
+      if (this.job !== job) return;
+      if (state === "done") {
+        const result = await python([helper, "result", job.id]);
+        if (result.code !== 0) throw new Error("Couldn't retrieve the dictation.");
+        return JSON.parse(result.stdout);
       }
-    });
+      const now = Date.now();
+      if (state !== lastState) { lastState = state; changed = now; }
+      if (now - changed >= 10000) throw new Error("Dictation lost contact with the recorder.");
+      if (state && now >= next) {
+        const value = String(now);
+        await writeTextFile(`${job.dir}/lease`, value, lease);
+        lease = value;
+        next = now + 1000;
+      }
+      if (this.job !== job) return;
+      if (job.phase === "starting" && state?.startsWith("recording")) {
+        job.phase = "recording";
+        job.since = now;
+      }
+      if (job.phase === "recording") cx.notify();
+      await cx.sleep(job.phase === "recording" ? 1000 : 100);
+    }
   }
 
   stop(cx) {
@@ -114,7 +117,7 @@ export class Dictation {
     if (!job) return null;
     const recording = job.phase === "recording";
     const seconds = recording ? Math.floor((Date.now() - job.since) / 1000) : 0;
-    const label = recording ? `Recording · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} / 2:00`
+    const label = recording ? `Recording · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
       : job.phase === "starting" ? "Starting microphone…" : "Transcribing…";
     return h_flex().h(22).gap(8).items_center().text_size(12).text_color(t.muted)
       .when(recording, el => el.child(div().size(7).rounded(4).bg(t.blocked)))

@@ -1,10 +1,11 @@
-"""One local OMP capture. Only control flags cross the filesystem; the draft returns on stdout."""
+"""One local OMP capture. Only control flags go to disk; the draft travels over a private socket."""
 
 import json
 import os
 import select
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -12,10 +13,15 @@ import uuid
 from pathlib import Path
 
 
-# Herdr's exec returns only on exit. The view renews this lease while it owns
-# the capture, including during startup. A reload or a lost view stops the mic.
+# The view renews this lease while it owns the capture, including during
+# startup. A reload or a lost view stops the mic, not the length of the take.
 LEASE_SECONDS = 5
-RECORD_SECONDS = 120
+
+
+def publish(folder, state):
+    tmp = folder / 'state.tmp'
+    tmp.write_text(state)
+    tmp.replace(folder / 'state')
 
 
 def capture(rpc, folder, capture_id):
@@ -25,7 +31,7 @@ def capture(rpc, folder, capture_id):
     # The first use of a local speech model may need to download its weights.
     deadline = renewed + 300
     phase = 'starting'
-    (folder / 'state').write_text(phase)
+    publish(folder, phase)
     pending = b''
     started = False
     while True:
@@ -35,11 +41,11 @@ def capture(rpc, folder, capture_id):
         current = lease.stat()
         if current.st_mtime_ns != stamp:
             stamp, renewed = current.st_mtime_ns, now
+            # Acknowledge the view so it can also detect a dead worker.
+            publish(folder, f'{phase} {stamp}')
         if now - renewed >= LEASE_SECONDS:
-            return {'error': 'Dictation lost contact with the chat.'}
-        if now >= deadline:
-            if phase == 'recording':
-                return {'error': 'Recording cancelled at the two-minute limit.'}
+            return {}
+        if deadline is not None and now >= deadline:
             return {'error': 'Dictation timed out.'}
 
         # Never open the mic without an acknowledgement from the current view.
@@ -65,8 +71,8 @@ def capture(rpc, folder, capture_id):
             if frame.get('captureId') != capture_id:
                 continue
             if frame['type'] == 'dictation_state' and frame['state'] == 'recording':
-                phase, deadline = 'recording', time.monotonic() + RECORD_SECONDS
-                (folder / 'state').write_text(phase)
+                phase, deadline = 'recording', None
+                publish(folder, phase)
             elif frame['type'] == 'dictation_end':
                 if frame.get('error'):
                     return {'error': frame['error']}
@@ -75,42 +81,70 @@ def capture(rpc, folder, capture_id):
                 return {'text': frame['text']}
 
 
-def run(capture_id):
-    folder = Path('/tmp') / f'herdr-chat-{uuid.UUID(capture_id)}'
+def run(folder, capture_id):
+    env = os.environ.copy()
+    if sys.platform == 'linux':
+        # The OMP wrapper normally tries the forwarded Mac socket first.
+        runtime = env.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'
+        env['PULSE_SERVER'] = f'unix:{runtime}/pulse/native'
+    # STT defaults off in the terminal. Enable only this explicit capture;
+    # use the user's normal dictation role, language and credentials.
+    overlay = folder / 'config.yml'
+    overlay.write_text('stt:\n  enabled: true\n')
+    command = ['omp', '--mode', 'rpc', '--no-session', '--config', str(overlay)]
+    with subprocess.Popen(command, cwd=folder, env=env, bufsize=0,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          start_new_session=True) as rpc:
+        try:
+            return capture(rpc, folder, capture_id)
+        finally:
+            # EOF disposes the native controller without transcribing a cancellation.
+            rpc.stdin.close()
+            try:
+                rpc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                os.killpg(rpc.pid, signal.SIGKILL)
+
+
+def record(folder, capture_id):
     folder.mkdir(mode=0o700)
     try:
         for name in ('lease', 'stop', 'cancel'):
             (folder / name).touch()
-        env = os.environ.copy()
-        if sys.platform == 'linux':
-            # The OMP wrapper normally tries the forwarded Mac socket first.
-            runtime = env.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'
-            env['PULSE_SERVER'] = f'unix:{runtime}/pulse/native'
-        # STT defaults off in the terminal. Enable only this explicit capture;
-        # use the user's normal dictation role, language and credentials.
-        overlay = folder / 'config.yml'
-        overlay.write_text('stt:\n  enabled: true\n')
-        command = ['omp', '--mode', 'rpc', '--no-session', '--config', str(overlay)]
-        with subprocess.Popen(command, cwd=folder, env=env, bufsize=0,
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              start_new_session=True) as rpc:
-            try:
-                return capture(rpc, folder, capture_id)
-            finally:
-                # EOF disposes the native controller without transcribing a cancellation.
-                rpc.stdin.close()
-                try:
-                    rpc.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    os.killpg(rpc.pid, signal.SIGKILL)
+        try:
+            result = run(folder, capture_id)
+        except (OSError, ValueError) as error:
+            result = {'error': str(error)}
+        if not result or (folder / 'cancel').stat().st_size:
+            return
+        # The mic is already closed. Give the view a short window to collect
+        # the result, then clean up even if the view has gone away.
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(folder / 'result'))
+            server.listen(1)
+            server.settimeout(10)
+            publish(folder, 'done')
+            conn, _ = server.accept()
+            with conn:
+                conn.settimeout(10)
+                conn.sendall(json.dumps(result, ensure_ascii=False).encode())
     finally:
         shutil.rmtree(folder)
 
 
 if __name__ == '__main__':
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
-    try:
-        result = run(sys.argv[1])
-    except (OSError, ValueError) as error:
-        result = {'error': str(error)}
-    print(json.dumps(result))
+    action, capture_id = sys.argv[1:]
+    folder = Path('/tmp') / f'herdr-chat-{uuid.UUID(capture_id)}'
+    if action == 'start':
+        # Herdr caps exec at ten minutes. Neither of the two exec calls owns
+        # the recording, and the worker inherits none of Herdr's pipes.
+        subprocess.Popen([sys.executable, __file__, 'record', capture_id], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif action == 'record':
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+        record(folder, capture_id)
+    elif action == 'result':
+        with socket.socket(socket.AF_UNIX) as client:
+            client.connect(str(folder / 'result'))
+            with client.makefile('rb') as stream:
+                shutil.copyfileobj(stream, sys.stdout.buffer)

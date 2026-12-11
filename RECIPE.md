@@ -96,7 +96,7 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
   their attachments. A switch of tabs saves the draft immediately.
 - **Dictation:** on Linux and macOS, click the microphone beside Send. Wait for **Recording**,
   speak and click again to insert editable text at the cursor. It never sends. Cancel with Esc
-  or **Cancel**. Switching chats, hiding Chat or reaching two minutes cancels the recording.
+  or **Cancel**. There is no recording time limit. Switching chats or hiding Chat cancels it.
   The microphone belongs to the computer showing Herdr, even in a remote conversation. It needs
   OMP with dictation support on that computer. The click enables speech recognition for this
   recording only, using OMP's language and model settings. A local model may download on first
