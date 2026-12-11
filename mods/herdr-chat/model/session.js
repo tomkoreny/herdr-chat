@@ -53,8 +53,10 @@ function parseTagged(r, line) {
     const [id, json] = rest.split("|");
     r.added.push({ kind: "call", id: decodeURIComponent(id), call: JSON.parse(decodeURIComponent(json)) });
   } else if (tag === "O") {
-    const [id, ...text] = rest.split("|");
-    r.added.push({ kind: "out", id: decodeURIComponent(id), text: decodeURIComponent(text.join("|")) });
+    const [id, text = "", images] = rest.split("|");
+    const e = { kind: "out", id: decodeURIComponent(id), text: decodeURIComponent(text) };
+    if (images) e.images = JSON.parse(decodeURIComponent(images));
+    r.added.push(e);
   } else if (tag === "M") {
     const [role, phase, text = "", images] = rest.split("|");
     let body = decodeURIComponent(text);
@@ -79,7 +81,11 @@ export function applyRead(s, r) {
   s.path = path;
   for (const e of r.added) {
     if (e.kind === "call") { s.raw.push(e); if (e.id) s.calls.set(e.id, e.call); }
-    else if (e.kind === "out") { const c = s.calls.get(e.id); if (c) c.o = e.text; }
+    else if (e.kind === "out") {
+      const c = s.calls.get(e.id);
+      // The pictures a call looked at, each with the call it came from: copied for that call, a file looked at again is copied again.
+      if (c) { c.o = e.text; if (e.images) c.pics = e.images.map(src => ({ src, owner: e.id })); }
+    }
     else s.raw.push(e);
   }
   if (s.raw.length > 600) s.raw = s.raw.slice(-500);

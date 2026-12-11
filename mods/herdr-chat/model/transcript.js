@@ -82,6 +82,15 @@ export function stepRows(group) {
   return group.calls.map((c, j) => ({ kind: "step", call: c, last: j === group.calls.length - 1, key: `${group.key}/${j}.${callDigest(c)}` }));
 }
 
+// How tall a picture a step looked at is drawn, at most: a screenshot read back is shown, not studied.
+export const VIEWED_HEIGHT = 280;
+
+export function viewedPictures(group) {
+  // The pictures a group's steps looked at (a picture read, a screenshot), as rows of their own under the group, as OMP's terminal shows
+  // them under each step: no taller than VIEWED_HEIGHT, named after the step.
+  return group.calls.flatMap(c => (c.pics ?? []).map(p => ({ kind: "picture", src: p.src, alt: c.d || "", width: "", height: String(VIEWED_HEIGHT), owner: p.owner })));
+}
+
 const DIGESTS = new WeakMap();
 const CALL_DIGESTS = new WeakMap();
 export const CALL_SOURCE = new WeakMap();

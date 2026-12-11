@@ -5,7 +5,7 @@ import * as app from "herdr";
 import { switchTo, showView, preferredView, sessionOf, chatKey } from "./common.js";
 import { target, inputBox, interruptAgent, tellSeen } from "./terminal.js";
 import { SeenTurns, chatOnScreen } from "./model/seen.js";
-import { keyRows, splitCode, splitPictures, withCopyRows, stepRows, stepText, withoutRetracted } from "./model/transcript.js";
+import { keyRows, splitCode, splitPictures, withCopyRows, stepRows, stepText, withoutRetracted, viewedPictures } from "./model/transcript.js";
 import { cardRows, sectionOpen, sectionBody } from "./model/card.js";
 import { hash } from "./model/hash.js";
 import { Said } from "./model/said.js";
@@ -273,6 +273,7 @@ export default class HerdrChat extends View {
     if (!shown.retracted && this.retracted?.key === this.key) this.retracted = null;
     const rows = withCopyRows(shown.rows, active?.status === "working").flatMap(m => {
       if (m.kind === "card") return cardRows(m);
+      if (m.kind === "tools") return [m, ...viewedPictures(m)];
       const parts = m.kind === "message" && m.role !== "user" && m.text?.includes("```mermaid") ? splitDiagrams(m.text) : null;
       const pieces = parts ? parts.map(p => p.kind === "diagram" ? { kind: "diagram", text: p.text } : { ...m, text: p.text }) : [m];
       return pieces.flatMap(r => {

@@ -19,7 +19,7 @@ if state["fresh"] and not entries: emit("NOTE|" + esc("No messages in this sessi
 for e in (entries[-MAX_ENTRIES:] if state["fresh"] else entries):
     k = e["kind"]
     if k == "call": emit("C|" + esc(e["id"]) + "|" + esc(json.dumps(e["call"], separators=(",", ":"), ensure_ascii=False)))
-    elif k == "out": emit("O|" + esc(e["id"]) + "|" + esc(e["text"]))
+    elif k == "out": emit("O|" + esc(e["id"]) + "|" + esc(e["text"]) + ("|" + esc(json.dumps(e["images"])) if e.get("images") else ""))
     elif k == "reasoning": emit("R|" + esc(e["text"]))
     elif k == "card": emit("S|" + esc(e["id"]) + "|" + esc(e["html"]))
     else: emit("M|" + e["role"] + "|" + e["phase"] + "|" + esc(e["text"]) + ("|" + esc(json.dumps(e["images"])) if e.get("images") else ""))

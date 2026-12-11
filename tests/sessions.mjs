@@ -22,6 +22,15 @@ check("its messages and tool call", JSON.stringify(said(s)) === '["hi","done"]' 
 applyRead(s, parseReader(["PATH|" + enc("/log.jsonl"), "OFFSET|180", "O|c1|" + enc("file text"), "M|user||" + enc("more")].join("\n")));
 check("a later read adds to it", JSON.stringify(said(s)) === '["hi","done","more"]' && s.offset === 180);
 check("a tool's output reaches its call", s.calls.get("c1").o === "file text");
+{
+  const { viewedPictures, VIEWED_HEIGHT } = await stage().load("model/transcript.js");
+  const x = blankSession();
+  applyRead(x, parseReader(["PATH|p", "C|look1|" + enc(JSON.stringify({ k: "image", d: "shot.png" })), "O|look1|" + enc("Read image file") + "|" + enc(JSON.stringify(["/w/shot.png"]))].join("\n")));
+  const group = x.messages.find(m => m.kind === "tools");
+  check("a picture a tool looked at reaches its call, and shows under the step's group, copied for that call and no taller than VIEWED_HEIGHT",
+    x.calls.get("look1").o === "Read image file" && JSON.stringify(viewedPictures(group))
+      === JSON.stringify([{ kind: "picture", src: "/w/shot.png", alt: "shot.png", width: "", height: String(VIEWED_HEIGHT), owner: "look1" }]));
+}
 applyRead(s, parseReader(["PATH|" + enc("/log.jsonl"), "OFFSET|50", "RESET", "M|user||" + enc("rewound")].join("\n")));
 check("RESET starts over", JSON.stringify(said(s)) === '["rewound"]');
 applyRead(s, parseReader(["PATH|" + enc("/other.jsonl"), "OFFSET|10", "M|user||" + enc("new log")].join("\n")));
