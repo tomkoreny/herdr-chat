@@ -128,9 +128,11 @@ export function formProgram(form, answers) {
   // What to type into the terminal's form so it holds `answers`, ending with the cursor on Submit: strings to write one after another, each
   // taken in by OMP before the next, and { checks: field } where a checkbox group's boxes are read first and checkKeys says what to press.
   // The writes are as few as the form allows (a waiting OMP redraws without pause, so each one costs a wait of its own): the way to the
-  // first stop, then the fields in one, cut only where OMP must have drawn what came before. The group is read with the cursor on its last
-  // stop: 19 scrolls a tall form only as far as the stop in focus, and from the last one back up to the group's head when that fits, so
-  // that's where the screen shows the group whole.
+  // first stop, then the fields, cut where OMP must have drawn what came before, and wherever the cursor has just come onto a row with an
+  // editor of its own (a text field, an Other row, a dropdown): OMP 19.4 ignores an arrow away from such a row in the write that brought
+  // the cursor there.
+  // A checkbox group is read with the cursor on its last stop: 19 scrolls a tall form only as far as the stop in focus, and from the last
+  // one back up to the group's head when that fits, so that's where the screen shows the group whole.
   const stops = formStops(form), steps = [];
   const lead = stops.findIndex(s => s.field !== stops[0].field);
   let keys = "";
@@ -143,8 +145,9 @@ export function formProgram(form, answers) {
   form.fields.forEach((f, i) => {
     const mine = stops.filter(s => s.field === i), a = answers[i];
     if (!mine.length) return;
-    if (f.kind === "text") { keys += CLEAR + paste(a) + KEY.down; return; }
+    if (f.kind === "text") { cut(); keys += CLEAR + paste(a) + KEY.down; return; }
     if (mine[0].kind === "select") {
+      cut();
       const want = f.options.slice(0, a.checked[0] ?? 0).filter(o => !o.disabled).length;
       keys += KEY.left.repeat(f.options.length) + KEY.right.repeat(want) + KEY.down;
       return;
@@ -153,8 +156,12 @@ export function formProgram(form, answers) {
     if (f.multi && options.length) { keys += KEY.down.repeat(mine.length - 1); cut(); steps.push({ checks: i }); }
     else if (options.length) keys += options.map(s => (a.checked.includes(s.option) ? KEY.space : "") + KEY.down).join("");
     if (!f.other) return;
-    // A radio group's Other is emptied in one write and typed in the next: OMP notices that it was typed (which unpicks the group's
-    // option) only by its text having changed since it last drew the row, so the same text typed over itself at once would go unseen.
+    cut();
+    // A radio group answered with an option leaves its Other as it is: picking the option set the Other aside, its text no longer counts,
+    // and OMP 19.4 takes any change to that text, even emptying it, for a pick of the Other, which unpicks the option.
+    if (!f.multi && a.checked.length) { keys += KEY.down; return; }
+    // Else the Other is emptied in one write and typed in the next: OMP notices that it was typed (which unpicks the group's option) only by
+    // its text having changed since it last drew the row, so the same text typed over itself at once would go unseen.
     const text = otherCounts(f, a) ? a.other.trim() : "";
     keys += CLEAR;
     if (text && !f.multi) cut();

@@ -119,7 +119,11 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
   field but the one in focus, shows it whole) and only from rows that carry the group's own
   labels. OMP redraws a waiting question some 30 times a second, so the screen never pauses: the
   keys go in as few writes as the form allows, each given a moment rather than a quiet screen,
-  and what's read back is read again when it predates them. OMP 18.22 and 19 take the same keys.
+  and what's read back is read again when it predates them. OMP 18.22, 19 and 19.4 take the same
+  keys, but 19.4 ignores an arrow away from a row with an editor of its own (a text field, an
+  Other row, a dropdown) in the write that brought the cursor there, so the writes are cut there,
+  and it takes any change to a radio group's Other, even emptying it, for a pick of the Other: a
+  group answered with an option leaves its Other as it is.
   A message sent from the reply box while a form waits is sent in place of an answer (Esc first,
   so it isn't typed into the form). On Windows the card shows the screen's last lines instead.
 - **OMP's other prompts:** OMP draws them in a box, and the card reads the box off the screen
@@ -384,7 +388,7 @@ to try the mod in (see Notes for building it).
 - A pasted screenshot shows as a thumbnail and reaches the agent as an image.
 - A question with choices shows as a card, and answering it in the chat answers it in the terminal.
 - An OMP ask form shows whole in the card, and Submit there submits it in the terminal with the
-  answers the card shows (OMP 18.22 or 19).
+  answers the card shows (OMP 18.22, 19 or 19.4).
 - An OMP approval or confirmation shows as a card with its choices, a click there answers it in
   the terminal, and a message sent while a confirmation shows stays in the reply box.
 - An OMP plan's review shows the plan's text above its choices, and a click on a choice answers
