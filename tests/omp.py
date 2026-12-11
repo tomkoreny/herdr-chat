@@ -167,23 +167,25 @@ write([custom("p9", "p8", "tool_approval_requested", {"toolCallId": "run3", "too
        {"type": "message", "id": "p10", "parentId": "p9", "message": {"role": "user", "content": said("carry on")}}], "a")
 check("a call an OMP that died was asking about, which no entry resolves, stops waiting at the person's next message", status(read())["approval"], None)
 
-# Pictures a tool's result carries, as OMP 19.4 logs them: the image as a blob of what the model saw, and for a picture read, the file.
+# Pictures a tool's result carries, as OMP 19.4 logs them: each image as a blob of what the model saw, and for a picture read, the file.
 blobs = os.path.join(home, ".omp", "agent", "blobs")
 os.makedirs(blobs)
-digest = "ab" * 32
-with open(os.path.join(blobs, digest), "wb") as f: f.write(b"RIFF\0\0\0\0WEBP")
+first, second, lost = "ab" * 32, "ef" * 32, "cd" * 32
+for digest in (first, second):
+    with open(os.path.join(blobs, digest), "wb") as f: f.write(b"RIFF\0\0\0\0WEBP")
 shot = os.path.join(work, "shot.png")
 with open(shot, "wb") as f: f.write(b"\x89PNG\r\n\x1a\n")
-image = {"type": "image", "data": "blob:sha256:" + digest, "mimeType": "image/webp"}
-viewed = lambda id, parent, call, details: {"type": "message", "id": id, "parentId": parent, "message": {"role": "toolResult", "toolCallId": call,
-    "toolName": "read", "content": said("Read image file [image/png]") + [image], "details": details}}
-write([viewed("v1", "p10", "look1", {"mediaPath": shot}), viewed("v2", "v1", "look2", {"mediaPath": os.path.join(work, "gone.png")}),
-       viewed("v3", "v2", "look3", {}), {"type": "message", "id": "v4", "parentId": "v3", "message": {"role": "toolResult", "toolCallId": "look4",
-       "toolName": "read", "content": said("Read image file [image/png]") + [dict(image, data="blob:sha256:" + "cd" * 32)]}}], "a")
+viewed = lambda id, parent, call, digest, details: {"type": "message", "id": id, "parentId": parent, "message": {"role": "toolResult",
+    "toolCallId": call, "toolName": "read", "content": said("Read image file [image/png]") + [{"type": "image", "data": "blob:sha256:" + digest,
+    "mimeType": "image/webp"}], "details": details}}
+write([viewed("v1", "p10", "look1", first, {"mediaPath": shot}), viewed("v2", "v1", "look2", second, {"mediaPath": shot}),
+       viewed("v3", "v2", "look3", first, {}), viewed("v4", "v3", "look4", lost, {"mediaPath": shot}),
+       viewed("v5", "v4", "look5", lost, {"mediaPath": os.path.join(work, "gone.png")})], "a")
 outs = {f[0]: f[2:] for tag, f in read() if tag == "O" and f[0].startswith("look")}
-check("a picture a tool read is passed on as its file while that is there, else as the copy OMP kept of what the model saw, and not at all "
-      "when neither is left", [json.loads(outs[k][0]) if outs[k] else None for k in ("look1", "look2", "look3", "look4")],
-      [[shot], [os.path.join(blobs, digest)], [os.path.join(blobs, digest)], None])
+check("a picture a tool read is passed on as the copy OMP kept of what the model saw, so a file read again after it changed shows each time "
+      "as it was; as the file itself only when that copy is gone, and not at all when neither is left",
+      [json.loads(outs[k][0]) if outs[k] else None for k in ("look1", "look2", "look3", "look4", "look5")],
+      [[os.path.join(blobs, first)], [os.path.join(blobs, second)], [os.path.join(blobs, first)], [shot], None])
 
 import time
 from datetime import datetime, timezone

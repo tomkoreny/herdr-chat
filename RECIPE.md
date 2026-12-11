@@ -52,8 +52,9 @@ status bar) with the chat and the terminal sharing the work area.
     in pixels or percent of the column is kept, and a web address stays a link (the chat opens no
     connections);
   - the pictures a step looked at (a picture OMP read, a screenshot) under its group, no taller
-    than 280 px: the file it was read from while that is there, else the copy OMP keeps of what
-    the model saw (`~/.omp/agent/blobs`), copied as a reply's pictures are;
+    than 280 px: the copy OMP keeps of what the model saw (`~/.omp/agent/blobs`), so a file read
+    again after it changed shows each time as it was, else the file it was read from while that is
+    there, copied as a reply's pictures are;
   - while the agent works, an accent spark and its live status; on OMP with its extension (see
     Install), what it is doing right now under it: "Thinking…" with the end of the thought,
     "Writing…" with the end of the reply, or the tool and its intent with the last lines of its

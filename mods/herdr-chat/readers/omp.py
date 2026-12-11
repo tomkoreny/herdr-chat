@@ -105,18 +105,18 @@ def omp_entry(o):
         set_output(str(m.get("toolCallId", "")), text, omp_pictures(m))
 
 def omp_pictures(m):
-    """The pictures a tool's result carries (a picture it read, a screenshot), as files on this machine: the file it was read from while
-    that is still there, else the copy OMP keeps of what the model saw, which the log names (blob:sha256:<digest>, in ~/.omp/agent/blobs)."""
+    """The pictures a tool's result carries (a picture it read, a screenshot), as files on this machine: for each, the copy OMP keeps of what
+    the model saw, which the log names (blob:sha256:<digest>, in ~/.omp/agent/blobs) and which a later change to the file read doesn't
+    touch; for a result with one picture whose copy is gone, the file it was read from while that is still there."""
     blocks = [c for c in m.get("content") or [] if isinstance(c, dict) and c.get("type") == "image"]
-    if not blocks: return []
     details = m.get("details") if isinstance(m.get("details"), dict) else {}
-    media = details.get("mediaPath")
-    if isinstance(media, str) and os.path.isfile(media): return [media]
+    media = details.get("mediaPath") if len(blocks) == 1 else None
     found = []
     for c in blocks:
         ref = re.fullmatch(r"blob:sha256:([0-9a-f]{64})", str(c.get("data", "")))
-        path = os.path.join(HOME, ".omp", "agent", "blobs", ref.group(1)) if ref else ""
-        if path and os.path.isfile(path): found.append(path)
+        blob = os.path.join(HOME, ".omp", "agent", "blobs", ref.group(1)) if ref else ""
+        if blob and os.path.isfile(blob): found.append(blob)
+        elif isinstance(media, str) and os.path.isfile(media): found.append(media)
     return found
 
 def parse_omp(path):
