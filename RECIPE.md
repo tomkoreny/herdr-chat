@@ -51,6 +51,9 @@ status bar) with the chat and the terminal sharing the work area.
     GIF or WebP file of at most 20 MB is copied, checked there first (three at a time). A `width`
     in pixels or percent of the column is kept, and a web address stays a link (the chat opens no
     connections);
+  - the pictures a step looked at (a picture OMP read, a screenshot) under its group, no taller
+    than 280 px: the file it was read from while that is there, else the copy OMP keeps of what
+    the model saw (`~/.omp/agent/blobs`), copied as a reply's pictures are;
   - while the agent works, an accent spark and its live status; on OMP with its extension (see
     Install), what it is doing right now under it: "Thinking…" with the end of the thought,
     "Writing…" with the end of the reply, or the tool and its intent with the last lines of its
@@ -386,6 +389,8 @@ to try the mod in (see Notes for building it).
   terminal's labels (`hc get <t>`); a reply shows in the chat within a second of its log growing,
   and while nothing changes the log is read once in 20 s.
 - A pasted screenshot shows as a thumbnail and reaches the agent as an image.
+- A picture an agent looked at with a tool shows under the step's group, also once the file it
+  read is gone.
 - A question with choices shows as a card, and answering it in the chat answers it in the terminal.
 - An OMP ask form shows whole in the card, and Submit there submits it in the terminal with the
   answers the card shows (OMP 18.22, 19 or 19.4).

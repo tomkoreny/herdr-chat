@@ -96,7 +96,23 @@ def omp_entry(o):
             elif c.get("type") == "thinking": add_reasoning(c.get("thinking"))
             elif c.get("type") == "toolCall": add_call(omp_call(str(c.get("name", "")), c.get("arguments")), str(c.get("id", "")))
     elif role == "toolResult":
-        set_output(str(m.get("toolCallId", "")), "\n".join(str(c.get("text", "")) for c in content if isinstance(c, dict) and c.get("type") == "text"))
+        text = "\n".join(str(c.get("text", "")) for c in content if isinstance(c, dict) and c.get("type") == "text")
+        set_output(str(m.get("toolCallId", "")), text, omp_pictures(m))
+
+def omp_pictures(m):
+    """The pictures a tool's result carries (a picture it read, a screenshot), as files on this machine: the file it was read from while
+    that is still there, else the copy OMP keeps of what the model saw, which the log names (blob:sha256:<digest>, in ~/.omp/agent/blobs)."""
+    blocks = [c for c in m.get("content") or [] if isinstance(c, dict) and c.get("type") == "image"]
+    if not blocks: return []
+    details = m.get("details") if isinstance(m.get("details"), dict) else {}
+    media = details.get("mediaPath")
+    if isinstance(media, str) and os.path.isfile(media): return [media]
+    found = []
+    for c in blocks:
+        ref = re.fullmatch(r"blob:sha256:([0-9a-f]{64})", str(c.get("data", "")))
+        path = os.path.join(HOME, ".omp", "agent", "blobs", ref.group(1)) if ref else ""
+        if path and os.path.isfile(path): found.append(path)
+    return found
 
 def parse_omp(path):
     """An OMP log is a tree: each entry names its parent, and the conversation is

@@ -63,8 +63,9 @@ def add_reasoning(text):
 
 def add_call(call, cid): entries.append({"kind": "call", "id": cid or "", "call": call})
 
-def set_output(cid, text):
-    if cid: entries.append({"kind": "out", "id": cid, "text": clip(text)})
+def set_output(cid, text, images=()):
+    """A call's output, with the files of the pictures it carries (see omp_pictures)."""
+    if cid: entries.append({"kind": "out", "id": cid, "text": clip(text), **({"images": list(images)} if images else {})})
 
 PLACED = r'herdr-core[\\/][^\\/"\s]+[\\/]files[\\/]'
 PLACED_PATH = r'[^"\s]*' + PLACED + r'[^"\s]*\.(?:png|jpe?g|gif|webp)'
