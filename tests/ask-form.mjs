@@ -66,10 +66,10 @@ function terminal(form, version, seed) {
   const fieldOf = at => stops[at].field;
   const otherChosen = i => { const h = s.held[i], f = form.fields[i]; return Boolean(h.other.trim()) && (f.multi || !h.checked.size); };
   const drawn = () => form.fields.forEach((f, i) => {
-    // OMP notices a radio group's Other was typed, which unpicks its option, when it draws the row.
+    // OMP notices a radio group's Other was typed, which unpicks its option, when it draws the row; 19.4 when its text changed at all.
     if (f.kind !== "choice" || !f.other || f.multi || s.held[i].other === (s.seen[i] ?? "")) return;
     s.seen[i] = s.held[i].other;
-    if (s.held[i].other.trim()) s.held[i].checked.clear();
+    if (s.held[i].other.trim() || version >= 19.4) s.held[i].checked.clear();
   });
   const answerStop = field => {
     const mine = stops.flatMap((x, at) => x.field === field ? [at] : []);
@@ -95,19 +95,27 @@ function terminal(form, version, seed) {
       while (to > 0 && fieldOf(to) === i) to--;
       const target = fieldOf(to);
       while (to > 0 && fieldOf(to - 1) === target) to--;
-      s.focus = version === 19 && target !== undefined ? answerStop(target) : to;
+      s.focus = version >= 19 && target !== undefined ? answerStop(target) : to;
+      // 19.4 takes an arrow away from the row Shift+Tab put the cursor on, even a row it had come onto in the same write.
+      s.arrived = null;
     } else if (key === "\x1b[5~") {
       // 19: to the question before, at its answer. 18.22: a page back, which the cursor may not be on.
       const before = stops.findLast(x => x.field < i || (i === undefined && x.field !== undefined))?.field;
-      if (version === 19 && before !== undefined) s.focus = answerStop(before);
+      if (version >= 19 && before !== undefined) s.focus = answerStop(before);
       if (version === 18) s.away = true;
     } else if (key === "\x1b[H") { if (text(s.focus)) s.cursor[i] = get().lastIndexOf("\n", s.cursor[i] - 1) + 1; }
     else if (key === "\x1b[A" || key === "\x1b[B") {
       const down = key === "\x1b[B", v = at.kind === "text" && f.multiline ? s.held[i] : null;
       if (v !== null && (down ? v.indexOf("\n", s.cursor[i]) >= 0 : v.lastIndexOf("\n", s.cursor[i] - 1) >= 0)) {
         s.cursor[i] = down ? v.indexOf("\n", s.cursor[i]) + 1 : v.lastIndexOf("\n", s.cursor[i] - 1);
-      } else if (!down && s.focus === 0 && version === 19) s.peek = true;
-      else s.focus = Math.max(0, Math.min(stops.length - 1, s.focus + (down ? 1 : -1)));
+      } else if (!down && s.focus === 0 && version >= 19) s.peek = true;
+      // 19.4 ignores an arrow away from a row with an editor of its own (a text field, an Other row, a dropdown) when the cursor came onto
+      // the row in the same write.
+      else if (version >= 19.4 && (text(s.focus) || stops[s.focus].kind === "select") && s.arrived === s.focus) return;
+      else {
+        s.focus = Math.max(0, Math.min(stops.length - 1, s.focus + (down ? 1 : -1)));
+        if (text(s.focus) || stops[s.focus].kind === "select") s.arrived = s.focus;
+      }
     } else if (at.kind === "submit") { /* nothing else acts on Submit here */ }
     else if (text(s.focus)) edit(key);
     else if (at.kind === "select" && (key === "\x1b[D" || key === "\x1b[C")) {
@@ -121,6 +129,7 @@ function terminal(form, version, seed) {
   };
   return {
     type(chunk) {
+      s.arrived = null;
       for (const m of chunk.matchAll(/\x1b\[200~([\s\S]*?)\x1b\[201~|\x1b\[(?:[ABCDHZ]|\d~)|[\s\S]/g)) {
         if (m[1] !== undefined) { if (text(s.focus)) edit(m[1]); } else press(m[0]);
       }
@@ -142,16 +151,14 @@ function terminal(form, version, seed) {
 }
 
 function fill(term, form, answers) {
-  // The program run as the card runs it: each write typed and drawn, a checkbox group's keys read off the screen first and typed at the
-  // head of the write after.
-  let lead = "";
+  // The program run as the card runs it: each write typed and drawn, a checkbox group's keys read off the screen first and typed as a
+  // write of their own.
   for (const step of formProgram(form, answers)) {
-    if (typeof step === "string") { term.type(lead + step); lead = ""; continue; }
-    if (lead) term.type(lead);
-    lead = checkKeys(form, step.checks, answers[step.checks], term.screen());
+    if (typeof step === "string") { term.type(step); continue; }
+    const lead = checkKeys(form, step.checks, answers[step.checks], term.screen());
     if (lead == null) throw new Error("checkboxes unreadable");
+    term.type(lead);
   }
-  if (lead) term.type(lead);
 }
 
 const wanted = [
@@ -160,7 +167,7 @@ const wanted = [
   blankAnswers(form),
 ];
 const reached = (answers, i) => form.fields.map((f, k) => f.kind === "text" ? answers[k] : { checked: answers[k].checked, other: f.other && (f.multi || !answers[k].checked.length) ? answers[k].other : "" })[i];
-for (const version of [18, 19]) {
+for (const version of [18, 19, 19.4]) {
   const misses = [];
   for (let seed = 1; seed <= 60; seed++) for (const [w, answers] of wanted.entries()) {
     const term = terminal(form, version, seed);

@@ -185,16 +185,18 @@ export class AskForm {
     if (at.hidden) { await type(["\r"]); at = await look(); }
     if (!at.panel) throw new Error("This question isn't on the terminal's screen any more.");
     if (at.note) throw new Error("A note is being written in the terminal. Finish it there first.");
-    // The keys a checkbox group's boxes call for lead the write that follows them.
-    let writes = [], lead = "";
+    // The keys a checkbox group's boxes call for are a write of their own: their last ↓ can bring the cursor onto a row that takes text,
+    // which OMP 19.4 doesn't leave in the same write (see formProgram).
+    let writes = [];
     for (const step of formProgram(form, answers)) {
-      if (typeof step === "string") { writes.push(lead + step); lead = ""; continue; }
-      await type(lead ? [...writes, lead] : writes);
+      if (typeof step === "string") { writes.push(step); continue; }
+      await type(writes);
       writes = [];
-      lead = await watch(screen => checkKeys(form, step.checks, answers[step.checks], screen));
+      const lead = await watch(screen => checkKeys(form, step.checks, answers[step.checks], screen));
       if (lead == null) throw new Error("Couldn't read the checkboxes on the terminal's screen. Open the terminal to answer.");
+      writes.push(lead);
     }
-    await type(lead ? [...writes, lead] : writes);
+    await type(writes);
     if (!(await watch(screen => askState(screen).submit || null))) throw new Error("Couldn't fill in the terminal's form. Open the terminal to check it.");
     await type(["\r"]);
     for (const ms of [0, 300, 700]) {
