@@ -73,10 +73,20 @@ export function applyRead(s, r) {
   if (r.offset != null) s.offset = r.offset;
   if (r.leaf != null) s.leaf = r.leaf;
   const path = r.path ?? s.path;
-  if (r.reset || path !== s.path) { s.raw = []; s.calls = new Map(); s.status = null; }
+  const reset = r.reset || path !== s.path;
+  if (reset) { s.raw = []; s.calls.clear(); s.status = null; s.open = {}; }
   s.status = mergeStatus(s.status, r.status);
   s.path = path;
-  for (const e of r.added) {
+  // Status, notes and offsets change independently of the visible conversation.
+  if (reset || r.added.length) updateMessages(s, r.added);
+  if (r.note || reset) {
+    s.clipped = r.note.startsWith("Showing the recent part");
+    s.note = s.clipped ? "" : r.note;
+  } else if (s.note && s.messages.length) s.note = "";
+}
+
+function updateMessages(s, added) {
+  for (const e of added) {
     if (e.kind === "call") { s.raw.push(e); if (e.id) s.calls.set(e.id, e.call); }
     else if (e.kind === "out") {
       const c = s.calls.get(e.id);
@@ -85,7 +95,11 @@ export function applyRead(s, r) {
     }
     else s.raw.push(e);
   }
-  if (s.raw.length > 600) s.raw = s.raw.slice(-500);
+  if (s.raw.length > 600) {
+    s.raw = s.raw.slice(-500);
+    s.calls.clear();
+    for (const e of s.raw) if (e.kind === "call" && e.id) s.calls.set(e.id, e.call);
+  }
   const shaped = [];
   for (const e of s.raw) {
     if (e.kind !== "call") { shaped.push(e); continue; }
@@ -95,10 +109,6 @@ export function applyRead(s, r) {
     if (last?.kind === "tools") last.calls.push(copy); else shaped.push({ kind: "tools", calls: [copy] });
   }
   s.messages = foldActivity(shaped);
-  if (r.note || r.reset) {
-    s.clipped = r.note.startsWith("Showing the recent part");
-    s.note = s.clipped ? "" : r.note;
-  } else if (s.note && s.messages.length) s.note = "";
 }
 
 export const QUIET_EVERY = 1500, REMOTE_IDLE_EVERY = 5000, SIGNALLED_EVERY = 20000, MARK_READ_GAP = 1000;

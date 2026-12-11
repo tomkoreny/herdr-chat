@@ -245,11 +245,12 @@ export class SessionReader {
 
   merge(update, t) {
     // Applies the reader's update to the session on screen and remembers its log, for the agent it was read from.
-    const before = this.session.offset;
+    const before = this.session.offset, previous = this.session.messages;
     applyRead(this.session, update);
     if (t.remote) this.signal.read(t.logMark, this.session.offset !== before);
     this.session.readAt = Date.now();
     this.rememberPath(sessionOf(t), this.session.path, this.session.hint);
+    if (previous === this.session.messages) return;
     const last = this.session.messages[this.session.messages.length - 1];
     const id = last ? `${this.session.messages.length}:${last.kind}:${last.text ?? last.calls.length}:${last.calls?.at(-1)?.o?.length ?? 0}` : "";
     if (id !== this.lastId) { this.lastId = id; if (this.host.list.following) this.host.list.follow(); }

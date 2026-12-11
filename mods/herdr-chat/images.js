@@ -91,29 +91,32 @@ print(len(got.stdout))
 `;
 
 async function shrink(dir, name) {
-  // A big image in `dir` through the reply box's prepare script, as <name>.jpg in place of it; the name kept, or null when it can't be shrunk here.
+  // A big image in `dir` through the reply box's prepare script, as <name>.jpg beside it; null when it can't be shrunk here.
   const source = `${dir}/${name}`;
   const r = await (onWindows()
     ? exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", modFile("prepare-image.ps1"), "-Source", source, "-Folder", dir, "-Name", name])
     : exec("sh", [modFile("prepare-image.sh"), source, dir, name])).catch(() => null);
   const made = (r?.stdout ?? "").trim().split(/\r?\n/).pop().split(/[\\/]/).pop();
-  if (r?.code === 0 && made === `${name}.jpg`) { await unlink(source).catch(() => null); return made; }
+  if (r?.code === 0 && made === `${name}.jpg`) return made;
   if (made && made !== name) await unlink(`${dir}/${made}`).catch(() => null);
   return null;
 }
 
-async function copyIn(dir, name, path, machine, program = [FETCH]) {
-  // Copies the file at `path` on its machine (null: this one) into `dir` as `name` with `program` (FETCH, or PICTURE_COPY with its limit),
-  // shrunk when big; the file's name there, or null, leaving nothing behind.
+async function copyIn(dir, name, path, machine, { sentPreview = false, original = false } = {}) {
+  // Only the existing sent-preview path uses FETCH. All viewer copies are checked on the source machine.
   await mkdir(dir, { recursive: true }).catch(() => null);
-  const r = await python(["-c", program[0], machine ?? "", path, `${dir}/${name}`, ...program.slice(1)]).catch(() => null);
+  const r = await python(["-c", sentPreview ? FETCH : PICTURE_COPY, machine ?? "", path, `${dir}/${name}`, String(PICTURE_LIMIT)]).catch(() => null);
   if (!r || r.code !== 0) { await unlink(`${dir}/${name}`).catch(() => null); return null; }
-  return Number(r.stdout) > SHRINK_OVER ? (await shrink(dir, name).catch(() => null)) ?? name : name;
+  if (original || Number(r.stdout) <= SHRINK_OVER) return name;
+  const preview = await shrink(dir, name).catch(() => null);
+  // A reply may reuse a path for a different screenshot. Keep its checked original with that reply's preview until cache pruning.
+  if (preview && sentPreview) await unlink(`${dir}/${name}`).catch(() => null);
+  return preview ?? name;
 }
 
 export async function fetchSent(path, machine) {
   // Copies an image herdr placed beside a terminal, on its machine (null: this one), into sent/, shrunk when big; the file's name there, or null.
-  return copyIn(sentDir(), previewName(path, machine), path, machine);
+  return copyIn(sentDir(), previewName(path, machine), path, machine, { sentPreview: true });
 }
 
 export function picturePath(src, cwd) {
@@ -135,7 +138,9 @@ export function pictureName(path, machine, owner) {
 }
 
 const PICTURES = new Map(), NOT_A_FILE = Object.freeze({ state: "none" });
-let pictureChanges = 0;
+let pictureChanges = 0, nextRetry = Infinity;
+// Remote copies can fail while a machine reconnects. Only retry images still requested by a view.
+export const PREVIEW_RETRY = [2000, 10000, 30000];
 // A session's history can show many pictures at once: at most this many are copied at a time.
 const COPYING_AT_ONCE = 3;
 let copying = 0;
@@ -150,8 +155,12 @@ export function pictureFor(src, cwd, machine, owner) {
   const name = pictureName(path, machine, owner);
   let p = PICTURES.get(name);
   if (!p) {
-    p = { state: "fetching" };
+    p = { state: "fetching", attempts: 0 };
     PICTURES.set(name, p);
+    loadPicture(p, name, path, machine);
+  } else if (p.state === "failed" && p.retryAt <= Date.now()) {
+    p.state = "fetching";
+    delete p.retryAt;
     loadPicture(p, name, path, machine);
   }
   return p;
@@ -162,14 +171,13 @@ async function loadPicture(p, name, path, machine) {
   if (copying >= COPYING_AT_ONCE) await new Promise(go => waiting.push(go));
   else copying++;
   try {
-    const kept = (await readdir(pictureDir()).catch(() => [])).find(f => f === name || f === `${name}.jpg`);
-    const file = kept ?? await copyIn(pictureDir(), name, path, machine, [PICTURE_COPY, String(PICTURE_LIMIT)]);
-    const bytes = file ? await readFile(`${pictureDir()}/${file}`).catch(() => null) : null;
-    const size = bytes ? imageSize(new Uint8Array(bytes)) : null;
-    if (size?.width && size.height) Object.assign(p, { state: "ready", rel: `${PICTURE_DIR}/${file}`, ...size });
+    const files = await readdir(pictureDir()).catch(() => []);
+    const file = files.includes(`${name}.jpg`) ? `${name}.jpg` : files.includes(name) ? name : await copyIn(pictureDir(), name, path, machine);
+    const picture = file && await measured(`${PICTURE_DIR}/${file}`);
+    if (picture) Object.assign(p, { state: "ready", ...picture });
     else {
-      // A file the checks let through that still can't be measured goes too: nothing stays that isn't drawn.
       if (file) await unlink(`${pictureDir()}/${file}`).catch(() => null);
+      if (file && file !== name) await unlink(`${pictureDir()}/${name}`).catch(() => null);
       p.state = "failed";
     }
   } catch {
@@ -179,11 +187,55 @@ async function loadPicture(p, name, path, machine) {
     if (next) next();
     else copying--;
   }
+  if (machine && p.state === "failed" && p.attempts < PREVIEW_RETRY.length) {
+    p.retryAt = Date.now() + PREVIEW_RETRY[p.attempts++];
+    nextRetry = Math.min(nextRetry, p.retryAt);
+  }
   pictureChanges++;
 }
 
+async function measured(rel) {
+  const bytes = await readFile(`${appHome()}/${rel}`).catch(() => null);
+  const size = bytes && imageSize(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+  return size?.width && size.height ? { rel, ...size } : null;
+}
+
+const opening = new Map();
+
+async function loadOriginal(name, path, machine) {
+  const rel = `${PICTURE_DIR}/${name}`, kept = await measured(rel);
+  if (kept) return kept;
+  if (!await copyIn(pictureDir(), name, path, machine, { original: true })) return null;
+  const picture = await measured(rel);
+  if (!picture) await unlink(`${pictureDir()}/${name}`).catch(() => null);
+  return picture;
+}
+
+export async function originalPicture({ rel, src, machine, cwd, owner }, showPreview) {
+  // Only open a cache entry belonging to the clicked source. A preview with no added .jpg is already the full image.
+  const path = picturePath(src, cwd);
+  if (!path) return null;
+  const sent = rel.startsWith(`${SENT_DIR}/`), name = pictureName(path, machine, owner);
+  const base = sent ? `${SENT_DIR}/${previewName(path, machine)}` : `${PICTURE_DIR}/${name}`;
+  if (rel !== base && rel !== `${base}.jpg`) return null;
+  const cached = !sent && PICTURES.get(name);
+  const preview = cached?.rel === rel ? cached : await measured(rel);
+  if (preview && rel === base) return preview;
+  if (preview) showPreview?.(preview);
+
+  // Older caches and shrunk sent previews may lack the original. Only request it on open, sharing an in-flight copy on quick navigation.
+  const key = sent ? `sent~${name}` : name;
+  if (!opening.has(key)) opening.set(key, loadOriginal(key, path, machine).finally(() => opening.delete(key)));
+  return await opening.get(key) ?? (preview ? { ...preview, previewOnly: true } : null);
+}
+
 export function picturesChanged() {
-  // A count that goes up each time a picture has arrived or failed: a view drawing pictures redraws when it moves.
+  // Wake visible views when a retry becomes due, without scanning the cache on each tick.
+  if (nextRetry <= Date.now()) {
+    nextRetry = Infinity;
+    for (const p of PICTURES.values()) if (p.retryAt > Date.now()) nextRetry = Math.min(nextRetry, p.retryAt);
+    pictureChanges++;
+  }
   return pictureChanges;
 }
 

@@ -78,7 +78,7 @@ function sentImage(t, id, path, sent, machine) {
   // An image in the person's message: its preview in sent/, else a chip with its name.
   const name = path.split(/[\\/]/).pop(), preview = previewFile(sent, path, machine);
   if (preview) return div().id(id).size(120).flex_none().rounded(12).overflow_hidden().border_1().border_color(t.border).bg(t.raised)
-    .tooltip(name).child(image(`${SENT_DIR}/${preview}`).size_full());
+    .cursor_pointer().tooltip(`Open ${name}`).child(image(`${SENT_DIR}/${preview}`).size_full());
   return h_flex().id(id).h(32).px(10).gap(6).flex_none().items_center().rounded(8).bg(t.raised).text_size(12.5).text_color(t.muted)
     .child(icon("image", 14, t.muted)).child(name || "Pasted image");
 }
@@ -88,7 +88,8 @@ function messageRow(m, { t, sent, machine }) {
   if (m.role !== "user") return div().w_full().text_size(15).text_color(t.foreground).child(body);
 
   // The rule marks the whole prompt, including a message made up of images alone.
-  return v_flex().w_full().border_l(3).border_color(t.accent).pl(15).py(3).gap(8).text_size(15).text_color(t.foreground)
+  return v_flex().id(`prompt-${m.key}`).w_full().border_l(3).border_color(t.accent).pl(15).py(3).gap(8).text_size(15).text_color(t.foreground)
+    .tooltip("Right-click to edit as a new message")
     .when(m.images?.length, el => el.child(h_flex().w_full().flex_wrap().gap(8)
       .children(m.images.map((p, i) => sentImage(t, `img-${m.key}-${i}`, p, sent, machine)))))
     .when(Boolean(body), el => el.child(body));
@@ -116,7 +117,7 @@ function pictureRow(m, { t, width, machine, cwd }) {
     const room = Math.min(COLUMN, Math.max(280, Math.floor(width) - 50));
     const size = pictureBox(p, room, m);
     return div().w_full().child(div().id(`pic-${m.key}`).w(size.width).h(size.height).rounded(10).overflow_hidden().border_1().border_color(t.border)
-      .tooltip(m.alt || m.src).child(image(p.rel).size_full()));
+      .cursor_pointer().tooltip(m.alt || m.src).child(image(p.rel).size_full()));
   }
   if (p.state === "fetching") return div().w_full().child(line("image", `${label} · loading`));
   if (/^https?:/i.test(m.src)) return div().w_full().text_size(15).child(TextView.markdown(`pic-${m.key}`, `[${label.replace(/[[\]]/g, "")}](${m.src})`));

@@ -9,7 +9,9 @@ import { keyRows, splitCode, splitPictures, withCopyRows, stepRows, stepText, wi
 import { hash } from "./model/hash.js";
 import { Said } from "./model/said.js";
 import { dimmedHighlight } from "./model/highlight.js";
-import { pictureFor, picturesChanged } from "./images.js";
+import { pictureFor, picturesChanged, previewFile, SENT_DIR } from "./images.js";
+import { PictureViewer } from "./picture-viewer.js";
+import { Navigation, prompt } from "./navigation.js";
 import { row } from "./ui/rows.js";
 import { hud } from "./ui/hud.js";
 import { COLUMN, programIcon, paneButtons, statusBadge, viewToggle, clock } from "./ui/primitives.js";
@@ -33,6 +35,10 @@ function inputHighlight(cx) {
 }
 
 const SPARK = ["·", "✢", "✶", "✻", "✽", "✻", "✶", "✢"];
+const SHORTCUTS = {
+  find: ["ctrl-f", "cmd-f"], previous: ["alt-up"], next: ["alt-down"],
+  copy: ["ctrl-shift-c", "cmd-shift-c"],
+};
 
 export default class HerdrChat extends View {
   init(_props, cx) {
@@ -50,6 +56,11 @@ export default class HerdrChat extends View {
     this.reader = new SessionReader(this);
     this.card = new QuestionCard(this);
     this.composer = new Composer(this, cx);
+    this.viewer = new PictureViewer(() => this.composer.focus());
+    this.nav = new Navigation(cx, key => this.list.jump(this.nav.rows.findIndex(m => m.key === key)), () => this.composer.focus());
+    if (!globalThis.herdrChatShortcuts) globalThis.herdrChatShortcuts = cx.bind_keys(
+      Object.entries(SHORTCUTS).flatMap(([name, keys]) => keys.map(keystroke =>
+        ({ keystroke, action: `herdr_chat::${name}`, context: "HerdrChat" }))));
     this.width = 900; this.height = 800; this.zoom = 1; this.rootPx = 0; this.rootHeightPx = 0; this.hudFolded = false;
     this.visit = shared("herdr-chat.visit");
     this.seen = new SeenTurns();
@@ -60,12 +71,13 @@ export default class HerdrChat extends View {
     cx.timer.every(1500, cx => { if (this.watched()) inputHighlight(cx); });
     cx.timer.every(100, cx => {
       // Nothing is read, typed or drawn for a window nobody sees: what changed meanwhile is caught up with when it's back.
-      if (!this.watched()) return;
+      if (!this.watched()) { this.composer.dictation.cancel(cx); return; }
       this.reader.catchUp(cx);
       this.applyView();
-      this.composer.mirrorOnSwitch(cx);
       const t = target();
-      if (chatKey(t) !== this.key || this.reader.needsFirstRead || this.composer.pendingDraft) this.refresh(cx);
+      if (chatKey(t) !== this.key || this.reader.needsFirstRead) this.refresh(cx);
+      if (shared("herdr-chat.mode") !== "chat") this.composer.dictation.cancel(cx);
+      this.composer.mirrorOnSwitch(cx);
       this.reader.noticeAgents(cx);
       this.composer.previewsFor(t, this.reader.session.messages, cx);
       this.composer.menu.warm(t, this.reader.session.path, cx);
@@ -113,26 +125,64 @@ export default class HerdrChat extends View {
     else if (name === "reply") this.composer.focus();
     else if (name === "quote") this.composer.quoteCopied(cx);
     else if (name === "stop") this.stop(cx);
+    else this.navigate(name, cx);
     cx.notify();
+  }
+
+  copy(m, cx) {
+    if (!m) { this.note = "No completed answer to copy yet."; cx.notify(); return; }
+    cx.write_to_clipboard(m.text);
+    this.copied = m.key; cx.notify();
+    cx.timer.after(1500, cx => { if (this.copied === m.key) { this.copied = null; cx.notify(); } });
+  }
+
+  navigate(name, cx) {
+    const t = target();
+    if (!t || chatKey(t) !== this.key || this.viewer.current) return;
+    if (name === "find") this.nav.open(cx);
+    else if (name === "close") this.nav.close(cx);
+    else if (name === "previous" || name === "next") this.nav.move(name === "previous" ? -1 : 1, cx, this.list.firstVisible());
+    else if (name === "copy") this.copy(this.nav.rows.findLast(m => m.kind === "copy"), cx);
+    else if (name === "edit") {
+      const m = this.nav.rows.find(r => r.key === this.nav.selected && prompt(r)) ?? this.nav.rows.findLast(prompt);
+      if (m) { this.nav.close(cx); this.composer.reuse(m, t, cx); }
+    }
+  }
+
+  openImages(m, t, cx) {
+    if (m.kind === "picture") {
+      const picture = pictureFor(m.src, t.cwd, t.machine, m.owner);
+      if (picture.state === "ready") this.viewer.open({ rel: picture.rel, label: m.alt || m.src.split(/[\\/]/).pop(),
+        src: m.src, owner: m.owner, cwd: t.cwd, machine: t.machine }, cx);
+    } else if (prompt(m) && m.images?.length) {
+      const images = [];
+      for (const src of m.images) {
+        const name = previewFile(this.composer.sent, src, t.machine);
+        if (name) images.push({ rel: `${SENT_DIR}/${name}`, label: src.split(/[\\/]/).pop(), src, machine: t.machine });
+      }
+      if (images.length) this.viewer.open(images, cx);
+    }
   }
 
   refresh(cx) {
     // Switches to the selected agent's session and reads it, and its screen for a question.
     const t = target();
     const key = chatKey(t);
-    if (key !== this.key) { this.switchSession(t, key); cx.notify(); }
-    if (this.composer.pendingDraft) { this.composer.swapDraft(this.key, this.composer.pendingDraft.from); this.composer.pendingDraft = null; cx.notify(); }
+    if (key !== this.key) { this.switchSession(t, key, cx); cx.notify(); }
     const switched = this.reader.needsFirstRead;
     this.reader.needsFirstRead = false;
     if (!t) return;
     if (switched) { this.reader.read(cx); this.card.read(cx, t); }
   }
 
-  switchSession(t, key) {
-    // Shows another session: its draft swapped in once read, the reader on it, the list and card reset.
-    if (!this.composer.pendingDraft) this.composer.pendingDraft = { from: this.key };
+  switchSession(t, key, cx) {
+    const from = this.key;
+    this.composer.dictation.cancel(cx);
+    this.viewer.close();
+    this.nav.reset();
     this.reader.switchTo(t, key);
-    this.list.reset();
+    this.composer.swapDraft(key, from);
+    this.list.reset(key);
     this.card.clear();
   }
 
@@ -145,7 +195,7 @@ export default class HerdrChat extends View {
   }
 
   noticeVisit() {
-    // On a switch to Chat: back to the newest message, hidden until it lands if anything changed.
+    // Only resume following in conversations that were at the bottom.
     const visit = shared("herdr-chat.visit");
     if (visit === this.visit) return;
     this.visit = visit;
@@ -203,11 +253,13 @@ export default class HerdrChat extends View {
     const pane = active?.pane, zoomed = Boolean(pane && panes().find(p => p.pane === pane)?.zoomed);
     return h_flex().id("chat-header").h(42).px(14).gap(9).items_center().flex_none()
       .on_hover((hovered, cx) => { if (this.headerHovered !== hovered) { this.headerHovered = hovered; cx.notify(); } })
-      .when(Boolean(glyph), el => el.child(glyph))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.muted).child(active?.title || active?.label || ""))
-      .when(Boolean(this.headerHovered && pane), el => el.children(paneButtons(t, pane, zoomed, "chat")))
-      .when(Boolean(badge), el => el.child(badge))
-      .child(viewToggle(t, "chat", "view", () => {}, () => switchTo("terminal", active ? sessionOf(active) : "")));
+      .when(!this.nav.searching, el => el
+        .when(Boolean(glyph), el => el.child(glyph))
+        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.muted).child(active?.title || active?.label || ""))
+        .when(Boolean(this.headerHovered && pane), el => el.children(paneButtons(t, pane, zoomed, "chat")))
+        .when(Boolean(badge), el => el.child(badge)))
+      .when(Boolean(active), el => el.child(this.nav.buttons(t, (name, cx) => this.navigate(name, cx))))
+      .when(!this.nav.searching, el => el.child(viewToggle(t, "chat", "view", () => {}, () => switchTo("terminal", active ? sessionOf(active) : ""))));
   }
 
   status(t, active) {
@@ -261,14 +313,16 @@ export default class HerdrChat extends View {
     catch (e) { return div().p(20).text_color(theme().blocked).child(`herdr-chat render error: ${e?.stack ?? e}`); }
   }
 
-  renderInner(cx) {
-    if (this.asHeader) return terminalHeader(this);
-    const t = theme();
-    const active = target();
-    if (chatKey(active) !== this.key) this.switchSession(active, chatKey(active));
-    const shown = withoutRetracted(this.reader.session.messages, this.retracted?.key === this.key ? this.retracted.text : null);
+  conversation(active) {
+    // Typing and progress ticks redraw the view, not the conversation. applyRead
+    // replaces messages on a log change, including late tool output.
+    const { messages, open } = this.reader.session, working = active?.status === "working";
+    const said = this.said.shown(this.key), note = this.note, cached = this.transcript;
+    if (cached?.messages === messages && cached.working === working && cached.retracted === this.retracted &&
+        cached.said === said && cached.note === note) return cached.rows;
+    const shown = withoutRetracted(messages, this.retracted?.key === this.key ? this.retracted.text : null);
     if (!shown.retracted && this.retracted?.key === this.key) this.retracted = null;
-    const rows = withCopyRows(shown.rows, active?.status === "working").flatMap(m => {
+    const rows = withCopyRows(shown.rows, working).flatMap(m => {
       if (m.kind === "tools") return [m, ...viewedPictures(m)];
       const parts = m.kind === "message" && m.role !== "user" && m.text?.includes("```mermaid") ? splitDiagrams(m.text) : null;
       const pieces = parts ? parts.map(p => p.kind === "diagram" ? { kind: "diagram", text: p.text } : { ...m, text: p.text }) : [m];
@@ -284,28 +338,44 @@ export default class HerdrChat extends View {
         return pics.map(p => p.kind === "picture" ? { ...p, owner: hash(m.text.slice(0, base + p.end)) } : { ...r, text: p.text });
       });
     });
-    const said = this.said.shown(this.key);
     if (said) rows.push({ kind: "note", text: said, warn: true });
-    else if (this.note) rows.push({ kind: "note", text: this.note });
-    const empty = rows.length === 0 || (rows.length === 1 && rows[0].kind === "note" && !this.reader.session.messages.length);
+    else if (note) rows.push({ kind: "note", text: note });
     keyRows(rows);
-    rows.splice(0, rows.length, ...rows.flatMap(r => r.kind === "tools" && this.reader.session.open[r.key] ? [r, ...stepRows(r)] : [r]));
+    const expanded = rows.flatMap(r => r.kind === "tools" && open[r.key] ? [r, ...stepRows(r)] : r);
+    this.transcript = { messages, working, retracted: this.retracted, said, note, rows: expanded };
+    return expanded;
+  }
+
+  renderInner(cx) {
+    if (this.asHeader) return terminalHeader(this);
+    const t = theme(), active = target();
+    // A switch needs a native scroll handle and a draft swap, both forbidden in render.
+    if (chatKey(active) !== this.key) return div().size_full().bg(t.background);
+    const rows = this.conversation(active);
+    this.nav.update(rows);
+    const empty = rows.length === 0 || (rows.length === 1 && rows[0].kind === "note" && !this.reader.session.messages.length);
     const inner = Math.min(COLUMN, Math.max(280, Math.floor(this.width) - 50));
     const { body, measure } = this.list.render(cx, {
       rows, empty, t, inner, zoom: this.zoom, beforeScroll: () => this.noticeVisit(),
-      heightKey: m => `${m.key}${this.reader.session.open[m.key] ? ":open" : ""}${m.kind === "diagram" ? `:${diagramFor(m.text, t).state}` : ""}${m.kind === "picture" ? `:${pictureFor(m.src, active?.cwd, active?.machine, m.owner).state}` : ""}`,
+      selected: this.nav.selected,
+      heightKey: m => `${m.key}${this.reader.session.open[m.key] ? ":open" : ""}${m.kind === "diagram" ? `:${diagramFor(m.text, t).state}` : ""}${m.kind === "picture" ? `:${pictureFor(m.src, active?.cwd, active?.machine, m.owner).state}` : ""}${m.images?.length ? `:${this.composer.sent.size}` : ""}`,
       waitsFor: m => (m.kind === "diagram" && diagramFor(m.text, t).state === "queued") || (m.kind === "picture" && pictureFor(m.src, active?.cwd, active?.machine, m.owner).state === "fetching"),
       row: m => row(m, { t, open: this.reader.session.open, width: this.width, sent: this.composer.sent, machine: active?.machine, cwd: active?.cwd, copied: this.copied }),
       onItemClick: (key, cx) => {
         const row = rows.find(r => r.key === key);
-        if (row?.kind === "code" || row?.kind === "copy") {
-          cx.write_to_clipboard(row.text);
-          this.copied = key; cx.notify();
-          cx.timer.after(1500, cx => { if (this.copied === key) { this.copied = null; cx.notify(); } });
-          return;
+        if (!row || chatKey(active) !== this.key) return;
+        if (row.kind === "code" || row.kind === "copy") { this.copy(row, cx); return; }
+        if (row.kind === "picture" || row.images?.length) { this.openImages(row, active, cx); return; }
+        const opens = row.kind === "tools" || (row.kind === "step" && (this.reader.session.open[key] || stepText(row.call, false).more));
+        if (opens) {
+          this.reader.session.open[key] = !this.reader.session.open[key];
+          if (row.kind === "tools") this.transcript = null;
+          cx.notify();
         }
-        const opens = row?.kind === "tools" || (row?.kind === "step" && (this.reader.session.open[key] || stepText(row.call, false).more));
-        if (opens) { this.reader.session.open[key] = !this.reader.session.open[key]; cx.notify(); }
+      },
+      onSecondary: (key, _e, cx) => {
+        const m = rows.find(r => r.key === key);
+        if (prompt(m) && chatKey(active) === this.key) { this.nav.close(cx); this.composer.reuse(m, active, cx); }
       },
       canJump: !this.card.showing && active?.status !== "blocked",
     });
@@ -315,7 +385,10 @@ export default class HerdrChat extends View {
       todo: todoView(s), agents: agentsView(s, Date.now()), working: active?.status === "working",
       folded: this.hudFolded || this.card.showing, onToggle: cx => { this.hudFolded = !this.hudFolded; cx.notify(); },
     });
-    return v_flex().id("herdr-chat-root").relative().size_full().min_h(0).rounded(10).border_1().border_color(t.border)
+    const viewer = this.viewer.render(t, this.width, this.height), excerpt = this.nav.excerpt(t);
+    const root = v_flex().id("herdr-chat-root").key_context("HerdrChat");
+    for (const name of Object.keys(SHORTCUTS)) root.on_action(`herdr_chat::${name}`, (_e, cx) => this.navigate(name, cx));
+    return root.relative().size_full().min_h(0).rounded(10).border_1().border_color(t.border)
       .bg(t.background).text_color(t.foreground)
       .on_size_change((size, cx) => {
         this.rootPx = size.width; this.rootHeightPx = size.height;
@@ -330,6 +403,7 @@ export default class HerdrChat extends View {
       }))
       .on_drop((e, cx) => this.composer.dropFiles(e.paths ?? [], cx))
       .child(this.header(t, active))
+      .when(Boolean(excerpt), el => el.child(excerpt))
       .when(empty && /^Opening/.test(this.note || ""), el => el.child(this.placeholder(t)))
       .when(empty && this.fresh(active), el => el.child(this.welcome(t, active)))
       .when(empty && !/^Opening/.test(this.note || "") && !this.fresh(active), el => el.child(v_flex().flex_1().min_h(0).items_center().justify_center().gap(14).px(24)
@@ -341,7 +415,8 @@ export default class HerdrChat extends View {
       .child(v_flex().w_full().flex_none().items_center().px(24).pt(12).pb(14).gap(12)
         .when(Boolean(panel), el => el.child(panel))
         .when(Boolean(status), el => el.child(status))
-        .child(this.composer.render(t, active, this.reader.session.status)));
+        .child(this.composer.render(t, active, this.reader.session.status)))
+      .when(Boolean(viewer), el => el.child(viewer));
   }
 }
 

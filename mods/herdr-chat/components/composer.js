@@ -2,12 +2,13 @@ import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
 import { shared, hc, exec, checking } from "herdr";
 import * as app from "herdr";
-import { ICONS, sessionOf } from "../common.js";
+import { ICONS, chatKey, sessionOf } from "../common.js";
 import { onWindows, modFile, removeFiles, pruneOld } from "../platform.js";
 import { target, sendMessage, pressKeys, inputBox } from "../terminal.js";
 import { imageStyle, canMirror, withImages, draftPastes, textOfBox, readBack } from "../harnesses/index.js";
-import { savedDraft, storeDraft, keptImages } from "../draft.js";
-import { IMAGE_FILE, attachDir, attachName, ATTACH_DIR, keepSent, sentNames, fetchSent, previewName, previewFile, staleSent, dropSent } from "../images.js";
+import { savedDraft, storeDraft, keptImages, recoverDraft } from "../draft.js";
+import { IMAGE_FILE, attachDir, attachName, ATTACH_DIR, keepSent, sentNames, fetchSent, previewName, previewFile, staleSent, dropSent, PREVIEW_RETRY } from "../images.js";
+import { Dictation } from "../dictation.js";
 import { lineMove } from "../model/caret.js";
 import { COLUMN, icon } from "../ui/primitives.js";
 import { SkillMenu } from "./skill-menu.js";
@@ -19,17 +20,24 @@ const SENT_PRUNE_EVERY = 3600000;
 
 export class Composer {
   constructor(host, cx) {
-    // The reply box: one draft per session (text and images), mirrored into the agent's own box, and sending it. `host` is the view: its `sending` lock, `note`, `key`, `list`, `card`, `stop()` and `stopping`.
+    // The reply box owns the current and recoverable drafts. `host` supplies the
+    // session key, sending lock, notices (`note` and `said`), list, card and stop controls.
     this.host = host;
     this.input = TextareaState.new({ placeholder: "Reply…", rows: 1 });
     this.input.set_soft_wrap(true);
     this.input.set_auto_grow(1, 4);
-    this.input.on("submit", (e, cx) => { if (!e?.shift) this.enter(cx); });
-    this.input.on("change", (_e, cx) => {
-      if (Date.now() - (this.enterAt ?? 0) < 400) {
-        const v = this.input.value(), s = v.replace(/\r?\n$/, "");
-        if (s !== v) this.input.set_value(s);
+    this.input.on("submit", (e, cx) => {
+      if (e.shift) return;
+      // Textarea inserts a newline before reporting submit, even when the
+      // cursor is in the middle of an edited prompt. Undo just that insertion.
+      const at = this.input.selected_range().end;
+      if (this.input.value()[at - 1] === "\n") {
+        this.input.set_selected_range({ start: at - 1, end: at });
+        this.input.replace("");
       }
+      if (!this.dictation.owner && !this.menu.accept(target(), cx)) this.send(cx);
+    });
+    this.input.on("change", (_e, cx) => {
       this.menu.edited(cx);
       this.keepDraft(cx);
       cx.notify();
@@ -45,10 +53,23 @@ export class Composer {
       globalThis.herdrChatStopKey = cx.bind_keys([{ keystroke: "escape", action: "herdr_chat::Stop", context: "HerdrChatReply > Input" }]);
     }
     this.menu = new SkillMenu(this, cx);
-    this.attachments = []; this.drafts = new Map();
+    this.attachments = []; this.saved = [];
+    this.dictation = new Dictation({
+      focus: () => this.focus(),
+      insert: (text, owner, cx) => {
+        if (owner !== this.host.key || !text.trim()) return;
+        const current = this.input.value(), at = this.input.selected_range().end;
+        const before = current.slice(0, at), after = current.slice(at);
+        const insert = (/\S$/.test(before) ? " " : "") + text.trim() + (/^\S/.test(after) ? " " : "");
+        this.input.set_value(before + insert + after);
+        this.caret(at + insert.length);
+        this.focus(); this.keepDraft(cx); cx.notify();
+      },
+      note: (text, owner, cx) => { if (owner === this.host.key) { this.host.note = text; cx.notify(); } },
+    });
     this.mirror = null; this.mirrorChain = Promise.resolve();
     this.lastMode = shared("herdr-chat.mode"); this.lastModeSession = "";
-    this.sent = new Set(); this.fetching = new Set();
+    this.sent = new Set(); this.fetching = new Set(); this.failedPreviews = new Map();
     if (checking()) return;
     this.pruneCache();
     cx.spawn(async cx => { for (const n of await sentNames()) this.sent.add(n); this.sentReady = true; await this.pruneSent(); cx.notify(); });
@@ -133,23 +154,67 @@ export class Composer {
     cx.spawn(async cx => {
       await cx.sleep(DRAFT_PAUSE);
       if (token !== this.draftToken || key !== this.host.key) return;
-      storeDraft(key, { text: this.input.value(), attachments: this.attachments });
+      storeDraft(key, this.draft());
     });
   }
 
-  swapDraft(key, from = this.host.key) {
-    // The reply box's draft kept for session `from` (default: the one shown), and `key`'s put in it.
-    if (from) {
-      const text = this.input.value(), attachments = this.attachments;
-      if (text || attachments.length) this.drafts.set(from, { text, attachments });
-      else this.drafts.delete(from);
-    }
-    const draft = key ? this.drafts.get(key) ?? savedDraft(key) : null, text = draft?.text ?? "";
-    this.input.set_value(text);
-    // The caret after the draft: what is typed on arriving at this chat goes on where the draft stopped.
-    this.input.set_selected_range({ start: text.length, end: text.length });
+  draft() {
+    return { text: this.input.value(), attachments: this.attachments, saved: this.saved };
+  }
+
+  caret(at) {
+    this.input.set_selected_range({ start: at, end: at });
+  }
+
+  loadDraft(draft) {
+    const text = draft?.text ?? "";
     this.attachments = draft?.attachments ?? [];
+    this.saved = draft?.saved ?? [];
+    this.input.set_value(text);
+    this.caret(text.length);
     this.mirror = null;
+  }
+
+  swapDraft(key, from) {
+    // Don't lose a final edit (or resurrect a sent draft) on a switch during the save delay.
+    if (from) storeDraft(from, this.draft());
+    this.loadDraft(key ? savedDraft(key) : null);
+  }
+
+  restoreSaved(cx) {
+    const [next, ...saved] = this.saved, { text, attachments } = this.draft();
+    if (text || attachments.length) saved.push({ text, attachments });
+    this.loadDraft({ ...next, saved });
+    storeDraft(this.host.key, this.draft());
+    this.focus(); cx.notify();
+  }
+
+  reuse(m, t, cx) {
+    // The old prompt is a fresh draft, not an edit to the history. Give its images
+    // independent files: removing or sending the draft mustn't delete a sent preview.
+    const files = (m.images ?? []).map(path => previewFile(this.sent, path, t.machine));
+    if (files.some(f => !f)) { this.host.note = "Wait for the prompt’s images to load before editing it."; cx.notify(); return; }
+    const owner = this.host.key;
+    const load = (images, cx) => {
+      const { text, attachments } = this.draft(), saved = this.saved.slice();
+      if (text || attachments.length) saved.unshift({ text, attachments });
+      this.loadDraft({ text: m.text, attachments: images, saved });
+      storeDraft(owner, this.draft());
+      this.focus(); cx.notify();
+    };
+    if (!files.length) { load([], cx); return; }
+    cx.spawn(async cx => {
+      const images = [];
+      for (const f of files) {
+        const image = await this.prepareFile(`${attachDir()}/sent/${f}`);
+        if (image) images.push(image);
+        if (!image || this.host.key !== owner) {
+          this.forget(images.map(a => a.file));
+          cx.notify(); return;
+        }
+      }
+      load(images, cx);
+    });
   }
 
   async placeImages(t, attached) {
@@ -185,15 +250,12 @@ export class Composer {
     return null;
   }
 
-  attach(file, name, cx, owner = this.host.key) {
-    // Adds an image to the draft of `owner`, the session it was added in, even if another one shows now.
-    const a = { name, file, rel: `${ATTACH_DIR}/${file.split(/[\\/]/).pop()}` };
+  attach(a, cx, owner) {
+    // Adds an image to the session it was added in, even if another one shows now.
     if (owner === this.host.key) { this.attachments.push(a); this.keepDraft(cx); }
     else {
-      const d = this.drafts.get(owner) ?? savedDraft(owner) ?? { text: "", attachments: [] };
-      const next = { ...d, attachments: [...d.attachments, a] };
-      this.drafts.set(owner, next);
-      storeDraft(owner, next);
+      const d = savedDraft(owner) ?? { text: "", attachments: [] };
+      storeDraft(owner, { ...d, attachments: [...d.attachments, a] });
     }
     cx.notify();
   }
@@ -205,7 +267,11 @@ export class Composer {
 
   keepSent(attached, placed, t, cx) {
     // Sent images keep their previews in sent/ for the transcript.
-    cx.spawn(async cx => { for (const n of await keepSent(attached.map(a => a.file), placed, t.machine)) this.sent.add(n); cx.notify(); });
+    if (!attached.length) return;
+    cx.spawn(async cx => {
+      for (const n of await keepSent(attached.map(a => a.file), placed, t.machine)) this.sent.add(n);
+      cx.notify();
+    });
   }
 
   previewsFor(t, messages, cx) {
@@ -216,7 +282,18 @@ export class Composer {
       const name = previewName(path, t.machine);
       if (previewFile(this.sent, path, t.machine) || this.fetching.has(name)) continue;
       this.fetching.add(name);
-      cx.spawn(async cx => { const file = await fetchSent(path, t.machine); if (file) { this.sent.add(file); cx.notify(); } });
+      cx.spawn(async cx => {
+        const file = await fetchSent(path, t.machine);
+        if (file) {
+          this.sent.add(file); this.fetching.delete(name); this.failedPreviews.delete(name);
+          cx.notify();
+        } else {
+          const tries = this.failedPreviews.get(name) ?? 0;
+          if (!t.remote || tries >= PREVIEW_RETRY.length) return;
+          this.failedPreviews.set(name, tries + 1);
+          cx.timer.after(PREVIEW_RETRY[tries], () => { this.fetching.delete(name); this.scanned = null; });
+        }
+      });
     }
   }
 
@@ -235,6 +312,15 @@ export class Composer {
     pruneOld(attachDir(), keptImages().map(f => f.split(/[\\/]/).pop()), ["sent"]);
   }
 
+  async prepareFile(source, label = source.split(/[\\/]/).pop()) {
+    const name = attachName(source);
+    const file = await this.prepare({
+      unix: [modFile("prepare-image.sh"), source, attachDir(), name],
+      windows: ["-Source", source, "-Folder", attachDir(), "-Name", name],
+    }, label);
+    return file && { name: label, file, rel: `${ATTACH_DIR}/${file.split(/[\\/]/).pop()}` };
+  }
+
   dropFiles(paths, cx) {
     // Dropped files: images get a preview copy (shrunk when big) and are attached; anything else is ignored.
     const images = paths.filter(p => IMAGE_FILE.test(p));
@@ -242,12 +328,8 @@ export class Composer {
     const owner = this.host.key;
     cx.spawn(async cx => {
       for (const source of images) {
-        const label = source.split(/[\\/]/).pop(), name = attachName(source);
-        const file = await this.prepare({
-          unix: [modFile("prepare-image.sh"), source, attachDir(), name],
-          windows: ["-Source", source, "-Folder", attachDir(), "-Name", name],
-        }, label);
-        if (file) this.attach(file, label, cx, owner);
+        const image = await this.prepareFile(source);
+        if (image) this.attach(image, cx, owner);
         else cx.notify();
       }
     });
@@ -262,7 +344,7 @@ export class Composer {
         unix: [modFile("prepare-image.sh"), "--clipboard", attachDir(), name],
         windows: ["-Clipboard", "-Folder", attachDir(), "-Name", name],
       }, "the pasted image");
-      if (file) this.attach(file, "Pasted image", cx, owner);
+      if (file) this.attach({ name: "Pasted image", file, rel: `${ATTACH_DIR}/${file.split(/[\\/]/).pop()}` }, cx, owner);
       else cx.notify();
     });
   }
@@ -323,37 +405,17 @@ export class Composer {
     this.lineGoal = { at, column };
   }
 
-  enter(cx) {
-    // Enter (without Shift): sends, and never leaves a new line in the box.
-    this.enterAt = Date.now();
-    const v = this.input.value(), s = v.replace(/\r?\n$/, "");
-    if (s !== v) this.input.set_value(s);
-    if (this.menu.accept(target(), cx)) return;
-    this.send(cx);
-  }
-
   send(cx) {
-    const t = target(), typed = this.input.value().trim(), attached = this.attachments.slice();
-    if (!t || (!typed && !attached.length) || this.host.sending) return;
+    const t = target(), raw = this.input.value(), typed = raw.trim(), attached = this.attachments;
+    if (!t || chatKey(t) !== this.host.key || (!typed && !attached.length) || this.host.sending || this.dictation.owner) return;
     this.host.sending = true;
     // What the send before this one was told goes: this one gets its own word, or none.
     this.host.note = "";
     this.input.set_value("");
-    this.attachments = this.attachments.filter(a => !attached.includes(a));
-    this.keepDraft(cx);
-    cx.notify();
+    this.attachments = [];
     const owner = this.host.key;
-    const restore = () => {
-      if (this.host.key !== owner) {
-        const d = this.drafts.get(owner) ?? { text: "", attachments: [] };
-        this.drafts.set(owner, { text: d.text.trim() ? d.text : typed, attachments: [...attached, ...d.attachments] });
-        storeDraft(owner, this.drafts.get(owner));
-        return;
-      }
-      if (!this.input.value().trim()) this.input.set_value(typed);
-      this.attachments = [...attached.filter(a => !this.attachments.includes(a)), ...this.attachments];
-      storeDraft(owner, { text: this.input.value(), attachments: this.attachments });
-    };
+    storeDraft(owner, this.draft());
+    cx.notify();
     cx.spawn(async cx => {
       try {
         // A message typed into a list of choices would pick the row under its cursor: it isn't sent.
@@ -378,18 +440,27 @@ export class Composer {
             const k = await pressKeys(t, ["enter"]);
             if (k.code !== 0) throw new Error(k.stderr || "Send failed");
             this.keepSent(attached, placed, t, cx);
-            this.host.list.follow();
+            if (owner === this.host.key) this.host.list.follow();
             return;
           }
         }
         const r = await sendMessage(t, withImages(t.harness, placed, typed), t.status === "blocked");
         if (r.code !== 0) throw new Error(r.stderr || "Send failed");
         if (t.harness.skills?.enterTwice && skillToken(typed, [t.harness.skills.invoke[0]])) { await cx.sleep(400); await pressKeys(t, ["enter"]); }
-        this.mirror = { session: sessionOf(t), sig: "\u0000", images: [], paths: [], pasted: "", textBox: "", box: "", foreign: false };
         this.keepSent(attached, placed, t, cx);
+        if (owner !== this.host.key) return;
+        this.mirror = { session: sessionOf(t), sig: "\u0000", images: [], paths: [], pasted: "", textBox: "", box: "", foreign: false };
         this.host.list.follow();
         if (typed.startsWith("/")) this.host.card.lookAgain(cx, t, true);
-      } catch (e) { this.host.note = String(e?.message ?? e); restore(); }
+      } catch (e) {
+        const here = this.host.key === owner;
+        const current = here ? this.draft() : savedDraft(owner) ?? { text: "", attachments: [] };
+        const recovered = recoverDraft(current, { text: raw, attachments: attached });
+        storeDraft(owner, recovered);
+        if (here && !current.text && !current.attachments.length) this.loadDraft(recovered);
+        else if (here) this.saved = recovered.saved;
+        this.host.said.say(owner, String(e?.message ?? e));
+      }
       finally { this.host.sending = false; cx.notify(); }
     });
   }
@@ -441,31 +512,35 @@ export class Composer {
 
   render(t, active, status) {
     // The reply box: attachments, the text, the send or stop button, and the status line under it (`status`, the shown session's).
-    const ready = (Boolean(this.input.value().trim()) || this.attachments.length > 0) && !this.host.sending && Boolean(active);
-    const stopping = active?.status === "working" && !this.input.value().trim() && !this.attachments.length;
-    const menu = this.menu.render(t, active);
+    const ready = !this.blank() && !this.host.sending && !this.dictation.owner && Boolean(active);
+    const stopping = active?.status === "working" && this.blank();
+    const menu = this.menu.render(t, active), voice = this.dictation.status(t);
+    const saved = this.saved[0];
     return v_flex().w_full().max_w(COLUMN).gap(6).relative()
       .when(Boolean(menu), el => el.child(menu))
+      .when(Boolean(saved), el => el.child(h_flex().id("restore-draft").w_full().gap(8).items_center().text_size(12.5)
+        .cursor_pointer().tooltip("Swap drafts without sending either one").on_click((_e, cx) => this.restoreSaved(cx))
+        .child(div().flex_none().text_color(t.accent).child(this.saved.length > 1 ? `Restore draft (${this.saved.length})` : "Restore draft"))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(saved.text.trim() || saved.attachments[0].name))))
+      .when(Boolean(voice), el => el.child(voice))
       .child(h_flex().id("composer-box").w_full().pl(16).pr(8).py(8).gap(8).items_end().rounded(18).border_1().border_color(t.input).bg(t.surface)
         .child(v_flex().flex_1().min_w(0)
           .when(this.attachments.length > 0, el => el.child(this.attachmentStrip(t)))
           .child(div().id("composer-input").w_full().min_w(0).py(4).key_context("HerdrChatReply")
           .on_action("herdr_chat::LineUp", (_e, cx) => this.lineKey(-1, cx))
           .on_action("herdr_chat::LineDown", (_e, cx) => this.lineKey(1, cx))
-          .on_action("herdr_chat::Stop", (_e, cx) => { if (!this.menu.dismiss(target(), cx)) this.host.stop(cx); })
+          .on_action("herdr_chat::Stop", (_e, cx) => { if (!this.dictation.cancel(cx) && !this.menu.dismiss(target(), cx)) this.host.stop(cx); })
           .on_key_down((e, cx) => {
             const paste = e.key === "v" && (e.modifiers.control || e.modifiers.platform) && !e.modifiers.alt;
             if (paste && e.modifiers.shift) { cx.stop_propagation(); this.quoteCopied(cx); return; }
             if (paste && cx.read_from_clipboard() === undefined) { cx.stop_propagation(); this.imagePasteAt = Date.now(); this.pasteImage(cx); return; }
             if (e.key === "tab" && !e.modifiers.shift && this.menu.accept(target(), cx)) { cx.stop_propagation(); return; }
-            if (e.key !== "enter" || e.modifiers.shift || e.modifiers.alt) return;
-            cx.stop_propagation();
-            this.enter(cx);
           })
           .child(Textarea.new(this.input).w_full().text_size(15).text_color(t.foreground))))
         .when(typeof app.pickFiles === "function", el => el.child(div().id("attach").size(32).flex_none().flex().items_center().justify_center().rounded(16)
           .text_color(t.muted).cursor_pointer().tooltip("Attach images").hover(s => s.bg(t.raised).text_color(t.foreground))
           .on_click((_e, cx) => this.pickImages(cx)).child(svg(`${ICONS}/image.svg`).size(16))))
+        .child(this.dictation.button(t, active))
         .child(stopping
           ? div().id("stop").size(32).flex_none().flex().items_center().justify_center().rounded(16)
             .bg(t.foreground).text_color(t.background).tooltip("Stop (Esc)")

@@ -115,6 +115,8 @@ const before = live.picturesChanged();
 const here = live.pictureFor("shown.png", away, null, "reply-1");
 check("a picture starts out on its way", here.state, "fetching");
 const hereDone = await settled(() => live.pictureFor("shown.png", away, null, "reply-1"));
+const alreadyCached = await live.originalPicture({ rel: hereDone.rel, src: "shown.png", cwd: away, owner: "reply-1" });
+check("opening a small picture reuses the measured copy", alreadyCached.rel, hereDone.rel);
 check("then it's in pictures/, measured", [hereDone.state, hereDone.width, hereDone.height, hereDone.rel.startsWith("cache/herdr-chat/pictures/local~")], ["ready", 3, 2, true]);
 check("byte for byte", [...readFileSync(join(real.home, hereDone.rel))], [...shownBytes]);
 const boxDone = await settled(() => live.pictureFor(shownPng, "/elsewhere", "box", "reply-1"));
@@ -136,7 +138,35 @@ for (const [src, machine] of [["notes.png", null], ["notes.png", "box"], ["/dev/
   refused.push((await settled(() => live.pictureFor(src, away, machine, "reply-2"))).state);
 check("a file that isn't a picture, a device, one over 20 MB or a folder is refused, here and on another machine", refused, new Array(7).fill("failed"));
 check("and leaves nothing in the cache", readdirSync(pictures).length, 2);
+for (const src of ["notes.png", "huge.png"]) {
+  const path = join(away, src), file = `${live.previewName(path, "box")}.jpg`;
+  writeFileSync(join(sentHere, file), jpeg);
+  const shot = await live.originalPicture({ rel: `${live.SENT_DIR}/${file}`, src: path, machine: "box" });
+  check(`an unsafe original (${src}) leaves only the sent preview`, [shot.rel, shot.previewOnly], [`${live.SENT_DIR}/${file}`, true]);
+}
+check("a viewer request never copies a refused file", readdirSync(pictures).length, 2);
+if (hasMagick) {
+  const big = join(away, "big.png"), name = await live.fetchSent(big, "box");
+  const shot = await live.originalPicture({ rel: `${live.SENT_DIR}/${name}`, src: big, machine: "box" });
+  const original = readFileSync(big);
+  check("opening a shrunk sent preview gets the image as placed", readFileSync(join(real.home, shot.rel)).equals(original), true);
+  const reply = live.pictureFor(big, away, "box", "old");
+  await settled(() => reply);
+  writeFileSync(big, png);
+  const old = await live.originalPicture({ rel: reply.rel, src: big, machine: "box", owner: "old" });
+  check("a later overwrite doesn't replace the original behind an earlier reply", readFileSync(join(real.home, old.rel)).equals(original), true);
+  check("the original stays separate from the preview", reply.rel, `${old.rel}.jpg`);
+}
 check("a link to a picture is followed", (await settled(() => live.pictureFor("linked.png", away, null, "reply-2"))).state, "ready");
+const retry = () => live.pictureFor("reconnect.png", away, "box", "reply-3");
+check("a temporarily unavailable remote picture fails first", (await settled(retry)).state, "failed");
+writeFileSync(join(away, "reconnect.png"), shownBytes);
+const now = Date.now;
+try {
+  const later = now() + 5000;
+  Date.now = () => later;
+  check("the picture arrives after reconnection without reopening the app", (await settled(retry)).state, "ready");
+} finally { Date.now = now; }
 real.cleanup();
 s.cleanup();
 process.exit(failed ? 1 : 0);

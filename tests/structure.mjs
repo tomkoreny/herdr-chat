@@ -14,7 +14,7 @@ const HOST = {
   "components/chat-list.js": [],
   "components/question-card.js": ["sending", "note", "key", "list.following", "list.follow"],
   "components/ask-form.js": ["sending", "width", "height", "zoom", "list.following", "list.follow"],
-  "components/composer.js": ["sending", "note", "key", "list.following", "list.follow", "card.choices", "card.stillCurrent", "card.stepAside", "card.formWaits", "card.blocksMessage", "card.lookAgain", "stop", "stopping"],
+  "components/composer.js": ["sending", "note", "said", "key", "list.following", "list.follow", "card.choices", "card.stillCurrent", "card.stepAside", "card.formWaits", "card.blocksMessage", "card.lookAgain", "stop", "stopping"],
   "components/session-reader.js": ["card.read", "list.following", "list.follow", "watched"],
   "components/skill-menu.js": ["input", "keepDraft", "sendCommand"],
 };

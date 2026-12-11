@@ -92,6 +92,21 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
 - **Sending:** Enter sends, Shift+Enter starts a new line, ↑ and ↓ move between lines. The text
   reaches the live terminal as plain typing (`hc send` from the agent's machine, without hc's
   `<hc from="…">` wrapper). A send that can't be delivered puts the text back in the box.
+  If you've started another draft by then, **Restore draft** switches between the two, including
+  their attachments. A switch of tabs saves the draft immediately.
+- **Dictation:** on Linux and macOS, click the microphone beside Send. Wait for **Recording**,
+  speak and click again to insert editable text at the cursor. It never sends. Cancel with Esc
+  or **Cancel**. Switching chats, hiding Chat or reaching two minutes cancels the recording.
+  The microphone belongs to the computer showing Herdr, even in a remote conversation. It needs
+  OMP with dictation support on that computer. The click enables speech recognition for this
+  recording only, using OMP's language and model settings. A local model may download on first
+  use. A cloud model sends audio to its provider.
+- **Find:** Ctrl+F (Cmd+F on macOS) searches loaded prompts, replies and code, not tool logs.
+  Enter goes to the next match. The arrows go in either direction and Esc closes search.
+- **Prompts:** outside search, the header arrows or Alt+Up and Alt+Down jump between prompts.
+  Right-click a prompt or choose **Edit as new** on a selected prompt to reuse it. This keeps
+  the current draft and doesn't change history. Review it before sending.
+- **Copy:** Ctrl+Shift+C (Cmd+Shift+C on macOS) copies the last completed answer.
 - **Keyboard:** the reply box has the keyboard whenever the chat comes to show an agent: when the
   app starts, on a switch to Chat, and on a switch to another space, tab or agent. It isn't taken
   back after that: a click in the conversation, to select and copy, keeps it there.
@@ -101,7 +116,9 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
   250 KB are shrunk, placed beside the agent's terminal with `hc put`, and attached the way each
   agent attaches images: Claude Code as an `@path` mention, Codex as a pasted path, Pi, OpenCode
   and OMP as the plain path. Images in the conversation show as thumbnails, fetched from the agent's
-  machine.
+  machine. Click a thumbnail to open the image. Switch between Fit and Actual size, use the
+  left and right arrows for a group of images and Esc to close. When the original is gone,
+  the viewer identifies a cached preview. Remote previews retry after a broken connection.
 - **Questions:** when an agent asks a question with choices, the card lists them: ↑↓ move, Enter
   or a click answers, multi-select questions tick rows, multi-step questions step through, and
   Claude Code's previews show beside the options. The card folds to one line. Each key is sent
@@ -184,8 +201,8 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
   unmapped on X11, suspended by the compositor on Wayland), nothing is read or drawn, and what
   changed is caught up with when it's back. The 32 most recent conversations stay in memory, so
   switching back is instant.
-- **Following:** the chat stays at the bottom while you're there, and holds still when you scroll
-  up.
+- **Following:** the chat stays at the bottom while you're there. Scroll up and it keeps your
+  reading position, including when you switch away and back to a recently viewed conversation.
 - **Seen:** an agent that finished while nobody watched is "done" until someone looks at it. Herdr
   counts a terminal on screen as looked at, and the chat hides the terminal, so the chat does the
   same for the agent it shows: in the active window it writes that agent's turn to the terminal's
@@ -199,6 +216,7 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
 - **Commands:** the palette has the chat's commands, and keys.json takes them as
   `herdr-chat:<command>`: `chat` and `terminal` show that view of the agent in front, `reply` puts
   the keyboard in the reply box, `quote` does what Ctrl+Shift+V does, and `stop` stops the agent.
+  `find`, `previous`, `next`, `copy` and `edit` are also available in Chat.
 
 ## Built from
 

@@ -4,6 +4,11 @@
     { "title": "Chat: show the chat", "command": "herdr-chat.chat", "group": "Chat", "words": "agent conversation view" },
     { "title": "Chat: show the terminal", "command": "herdr-chat.terminal", "group": "Chat", "words": "agent tui view" },
     { "title": "Chat: reply", "command": "herdr-chat.reply", "group": "Chat", "words": "focus message box write" },
+    { "title": "Chat: find in conversation", "command": "herdr-chat.find", "group": "Chat", "words": "search text" },
+    { "title": "Chat: previous prompt", "command": "herdr-chat.previous", "group": "Chat", "words": "jump back question" },
+    { "title": "Chat: next prompt", "command": "herdr-chat.next", "group": "Chat", "words": "jump forward question" },
+    { "title": "Chat: copy last answer", "command": "herdr-chat.copy", "group": "Chat", "words": "clipboard response" },
+    { "title": "Chat: edit prompt as new", "command": "herdr-chat.edit", "group": "Chat", "words": "reuse resend previous last" },
     { "title": "Chat: quote the copied text", "command": "herdr-chat.quote", "group": "Chat", "words": "reply cite paste" },
     { "title": "Chat: stop the agent", "command": "herdr-chat.stop", "group": "Chat", "words": "interrupt esc" }
   ]

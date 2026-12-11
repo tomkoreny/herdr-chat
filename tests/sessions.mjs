@@ -23,6 +23,15 @@ applyRead(s, parseReader(["PATH|" + enc("/log.jsonl"), "OFFSET|180", "O|c1|" + e
 check("a later read adds to it", JSON.stringify(said(s)) === '["hi","done","more"]' && s.offset === 180);
 check("a tool's output reaches its call", s.calls.get("c1").o === "file text");
 {
+  const log = blankSession();
+  applyRead(log, parseReader(Array.from({ length: 610 }, (_, i) => `C|id${i}|${enc(JSON.stringify({ k: "read", d: `f${i}` }))}`).join("\n")));
+  applyRead(log, parseReader("O|id0|discarded\nO|id609|visible"));
+  check("old tool outputs leave the session while late results still reach retained calls",
+    !log.calls.has("id0") && log.messages.at(-1).calls.at(-1).o === "visible");
+  applyRead(log, parseReader("RESET\nOFFSET|0"));
+  check("a log reset with no new messages clears the old conversation", !log.messages.length && !log.calls.size);
+}
+{
   const { viewedPictures, VIEWED_HEIGHT } = await stage().load("model/transcript.js");
   const x = blankSession();
   applyRead(x, parseReader(["PATH|p", "C|look1|" + enc(JSON.stringify({ k: "image", d: "shot.png" })), "O|look1|" + enc("Read image file") + "|" + enc(JSON.stringify(["/w/shot.png"]))].join("\n")));

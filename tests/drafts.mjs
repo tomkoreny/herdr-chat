@@ -6,7 +6,7 @@ const herdr = join(s.dir, "node_modules", "herdr", "index.js");
 writeFileSync(herdr, readFileSync(herdr, "utf8")
   .replace("shared = () => null, setShared = () => {}", "shared = k => globalThis.store[k] ?? null, setShared = (k, v) => { globalThis.store[k] = v; }"));
 globalThis.store = {};
-const { savedDraft, storeDraft, keptImages } = await s.load("draft.js");
+const { savedDraft, storeDraft, keptImages, recoverDraft } = await s.load("draft.js");
 let failed = 0;
 const check = (name, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -25,6 +25,12 @@ check("an emptied draft is forgotten", savedDraft("s1"), null);
 globalThis.store["herdr-chat.drafts"] = { old: "text from before images were kept" };
 check("a draft saved as plain text still loads", savedDraft("old"), { text: "text from before images were kept", attachments: [] });
 check("plain-text drafts keep no images", keptImages(), []);
+const writing = { text: "different question", attachments: [] }, failedDraft = { text: "inspect this", attachments: [pic] };
+storeDraft("s2", recoverDraft(writing, failedDraft));
+check("a late send failure keeps the new message and saves the failed text with its own image", savedDraft("s2"), { ...writing, saved: [failedDraft] });
+check("recoverable images stay out of cache pruning", keptImages(), [pic.file]);
+storeDraft("s3", recoverDraft({ text: "", attachments: [] }, failedDraft));
+check("an empty composer takes the failed message back immediately", savedDraft("s3"), failedDraft);
 
 s.cleanup();
 process.exit(failed ? 1 : 0);
