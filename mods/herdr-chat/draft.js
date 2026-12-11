@@ -10,6 +10,10 @@ export function savedDraft(key) {
   return v && (v.text || v.attachments?.length || v.saved?.length) ? v : null;
 }
 
+export function draftLabel({ text, attachments }) {
+  return text.trim() || attachments[0]?.name || "Whitespace only";
+}
+
 function plain({ text, attachments }) {
   return { text, attachments: attachments.map(({ name, file, rel }) => ({ name, file, rel })) };
 }

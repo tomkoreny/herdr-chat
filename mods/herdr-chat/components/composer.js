@@ -6,7 +6,7 @@ import { ICONS, chatKey, sessionOf } from "../common.js";
 import { onWindows, modFile, removeFiles, pruneOld } from "../platform.js";
 import { target, sendMessage, pressKeys, inputBox } from "../terminal.js";
 import { imageStyle, canMirror, withImages, draftPastes, textOfBox, readBack } from "../harnesses/index.js";
-import { savedDraft, storeDraft, keptImages, recoverDraft } from "../draft.js";
+import { savedDraft, storeDraft, keptImages, recoverDraft, draftLabel } from "../draft.js";
 import { IMAGE_FILE, attachDir, attachName, ATTACH_DIR, keepSent, sentNames, fetchSent, previewName, previewFile, staleSent, dropSent, PREVIEW_RETRY } from "../images.js";
 import { Dictation } from "../dictation.js";
 import { lineMove } from "../model/caret.js";
@@ -521,7 +521,7 @@ export class Composer {
       .when(Boolean(saved), el => el.child(h_flex().id("restore-draft").w_full().gap(8).items_center().text_size(12.5)
         .cursor_pointer().tooltip("Swap drafts without sending either one").on_click((_e, cx) => this.restoreSaved(cx))
         .child(div().flex_none().text_color(t.accent).child(this.saved.length > 1 ? `Restore draft (${this.saved.length})` : "Restore draft"))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(saved.text.trim() || saved.attachments[0].name))))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(draftLabel(saved)))))
       .when(Boolean(voice), el => el.child(voice))
       .child(h_flex().id("composer-box").w_full().pl(16).pr(8).py(8).gap(8).items_end().rounded(18).border_1().border_color(t.input).bg(t.surface)
         .child(v_flex().flex_1().min_w(0)
