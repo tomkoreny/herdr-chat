@@ -204,7 +204,7 @@ export class Composer {
   }
 
   keepSent(attached, placed, t, cx) {
-    // Sent images keep their previews in sent/, so the message's bubble can show them.
+    // Sent images keep their previews in sent/ for the transcript.
     cx.spawn(async cx => { for (const n of await keepSent(attached.map(a => a.file), placed, t.machine)) this.sent.add(n); cx.notify(); });
   }
 

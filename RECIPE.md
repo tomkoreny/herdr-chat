@@ -41,9 +41,9 @@ status bar) with the chat and the terminal sharing the work area.
   blocked, a dot when it finished while you were away); and the **Chat | Terminal** toggle at the
   far right.
 - **Chat** (a centred column, 740 px wide):
-  - your messages as bubbles on the right, with their images above them as 120 px thumbnails;
-    the agent's replies on the left as markdown, with code blocks;
-  - tools and thinking folded into one grey line per run ("Ran 3 commands, read 2 files ›"),
+  - your messages on the left beside a line in the theme's accent colour, with any images
+    above the text as 120 px thumbnails; the agent's replies below as markdown, with code blocks;
+  - tools and thinking folded into one grey line per run ("› Ran 3 commands, read 2 files"),
     opening to each step with its output;
   - mermaid blocks drawn as diagrams in the reply;
   - pictures a reply shows (OMP's `<img src>`, markdown's `![alt](src)`) drawn in it, copied from
@@ -306,7 +306,7 @@ to try the mod in (see Notes for building it).
   the colour changed. Herdr sets its own component theme when it next draws: after the system
   switches light and dark behind a hidden window (macOS does it at sunrise and sunset), `cx.theme()`
   is still the other look's while `theme()` is the new one. Written back then, it stays, and
-  replies and message bubbles are drawn in the other look's text colour. So set it only while its
+  replies and prompts are drawn in the other look's text colour. So set it only while its
   background and foreground are the app's (`model/highlight.js`).
 - **An attach's colours:** `hc attach` asks its terminal for its colours (OSC 10, 11, 12), and
   herdr-core takes the answers for the look of the terminal it shows. Leave them unanswered when

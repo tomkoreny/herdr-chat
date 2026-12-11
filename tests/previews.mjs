@@ -105,7 +105,7 @@ if (hasMagick) {
   check("under the size limit", statSync(join(sentHere, name)).size <= 250000, true);
   check("and it's a real JPEG", [...readFileSync(join(sentHere, name)).subarray(0, 2)], [255, 216]);
   check("no working copies stay behind", readdirSync(join(real.home, "cache", "herdr-chat")).sort(), ["sent"]);
-  check("the bubble finds it", live.previewFile(new Set(await live.sentNames()), big, null), "local~t7~big.png.jpg");
+  check("the prompt finds it", live.previewFile(new Set(await live.sentNames()), big, null), "local~t7~big.png.jpg");
 }
 // A picture a reply shows: fetching while it's copied, then ready with its size, from this machine or another; a missing one fails.
 const shownPng = join(away, "shown.png"), shownBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 2, 8, 6, 0, 0, 0]);

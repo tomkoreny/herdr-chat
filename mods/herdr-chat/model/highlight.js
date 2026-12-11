@@ -6,7 +6,7 @@ export function dimmedHighlight(app, component) {
   // text boxes, and the bar the chat's markdown draws behind inline code (in the undimmed accent it covers the text). Null when there is
   // nothing to set: they are dimmed already, or `component` isn't the theme `app` shows. Herdr sets its component theme when it next draws,
   // so after the system switches light and dark behind a hidden window `component` is still the other look's while `app` is the new one.
-  // Written back then, it stays (Herdr sets its own only on a change), and replies and message bubbles keep the other look's text colour.
+  // Written back then, it stays (Herdr sets its own only on a change), and replies and prompts keep the other look's text colour.
   if (hex(component.colors.background) !== hex(app.background) || hex(component.colors.foreground) !== hex(app.foreground)) return null;
   const a = rgb(app.accent), b = rgb(app.surface), k = component.is_dark ? 0.32 : 0.28;
   const accent = "#" + a.map((v, i) => Math.round(v * k + b[i] * (1 - k)).toString(16).padStart(2, "0")).join("");

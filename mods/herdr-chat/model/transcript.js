@@ -1,15 +1,15 @@
 import { hash } from "./hash.js";
 
-export const KINDS = {
-  shell:  { icon: "terminal",    label: "Ran",     one: "command",  many: "commands" },
-  read:   { icon: "file-text",   label: "Read",    one: "file",     many: "files" },
-  edit:   { icon: "square-pen",  label: "Edited",  one: "file",     many: "files" },
-  search: { icon: "search",      label: "Searched", one: "pattern", many: "patterns" },
-  web:    { icon: "globe",       label: "Searched the web", one: "", many: "" },
-  image:  { icon: "image",       label: "Viewed",  one: "image",    many: "images" },
-  agent:  { icon: "layers",      label: "Ran",     one: "agent",    many: "agents" },
-  todo:   { icon: "circle-check", label: "Updated the to-do list", one: "", many: "" },
-  other:  { icon: "settings",    label: "Used",    one: "tool",     many: "tools" },
+const KINDS = {
+  shell:  { label: "Ran",      one: "command", many: "commands" },
+  read:   { label: "Read",     one: "file",    many: "files" },
+  edit:   { label: "Edited",   one: "file",    many: "files" },
+  search: { label: "Searched", one: "pattern", many: "patterns" },
+  web:    { label: "Searched the web", one: "", many: "" },
+  image:  { label: "Viewed",   one: "image",   many: "images" },
+  agent:  { label: "Ran",      one: "agent",   many: "agents" },
+  todo:   { label: "Updated the to-do list", one: "", many: "" },
+  other:  { label: "Used",     one: "tool",    many: "tools" },
 };
 export const STEP = { think: "Thought", shell: "Bash", read: "Read", edit: "Edit", search: "Search", web: "Web", image: "View", agent: "Agent", todo: "Todos", other: "Tool" };
 
@@ -130,7 +130,7 @@ export function keyRows(rows) {
   rows.forEach((m, i) => {
     const prev = rows[i - 1], user = m.kind === "message" && m.role === "user";
     const prevUser = prev?.kind === "message" && prev.role === "user";
-    m.turnGap = Boolean(prev) && m.kind !== "note" && (user ? !prevUser : prevUser);
+    m.turnGap = Boolean(prev) && user && !prevUser;
     if (m.turnGap) m.key += "-g";
   });
   return rows;

@@ -1,11 +1,11 @@
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { COLUMN, icon, mono, disclosure, bubble } from "./primitives.js";
+import { COLUMN, icon, mono } from "./primitives.js";
 import { SENT_DIR, previewFile, pictureFor } from "../images.js";
-import { KINDS, STEP, summary, stepText, pictureBox } from "../model/transcript.js";
+import { STEP, summary, stepText, pictureBox } from "../model/transcript.js";
 import { diagramFor } from "../diagrams.js";
 
-const TURN_GAP = 28;
+const TURN_GAP = 16;
 
 function codeBox(id, lang, source, t, copied) {
   // A code block in a box titled with its language; with `copied` set (true once copied), a copy icon sits at the top right.
@@ -49,9 +49,11 @@ function markdown(id, source, t) {
 
 function toolsRow(m, { t, open }) {
   // A group's title line; opened, its steps follow as rows of their own (stepRows).
-  const kinds = [...new Set(m.calls.map(c => c.k).filter(k => k !== "think"))];
-  const glyph = !kinds.length ? "brain" : kinds.length === 1 ? (KINDS[kinds[0]] ?? KINDS.other).icon : "layers";
-  return v_flex().w_full().child(disclosure(t, glyph, summary(m.calls), Boolean(open[m.key])));
+  const expanded = open[m.key];
+  return h_flex().id(`tools-${m.key}`).w_full().h(28).gap(5).items_center().cursor_pointer()
+    .text_size(13).text_color(expanded ? t.foreground : t.muted).hover(s => s.text_color(t.foreground))
+    .child(icon(expanded ? "chevron-down" : "chevron-right", 13, t.muted))
+    .child(div().min_w(0).truncate().child(summary(m.calls)));
 }
 
 function stepRow(m, { t, open: opened }) {
@@ -62,7 +64,7 @@ function stepRow(m, { t, open: opened }) {
     : c.k === "think" ? div().w_full().pb(4).child(TextView.markdown(`think-${i}`, shown.text).selectable(true).text_size(13).text_color(t.muted))
     : v_flex().w_full().px(10).py(7).rounded(7).bg(t.surface).font_family(mono()).text_size(12).text_color(t.muted)
       .children(shown.text.split("\n").map((l, k) => div().id(`o-${i}-${k}`).w_full().min_h(18).child(l || " ")));
-  return v_flex().w_full().ml(6).pl(16).border_l(1).border_color(t.border).pb(m.last ? 6 : 2)
+  return v_flex().w_full().ml(6).pl(11).border_l(1).border_color(t.border).pb(m.last ? 6 : 2)
     .child(h_flex().h(28).gap(10).items_center().min_w(0)
       .child(div().flex_none().text_size(12.5).font_semibold().text_color(t.foreground).child(STEP[c.k] ?? c.k))
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_family(mono()).text_color(t.muted).child(c.d || ""))
@@ -81,17 +83,15 @@ function sentImage(t, id, path, sent, machine) {
     .child(icon("image", 14, t.muted)).child(name || "Pasted image");
 }
 
-function messageRow(m, { t, width, sent, machine }) {
-  // A message: the person's in a bubble (its images above it), the agent's as plain markdown across the column.
-  if (m.role === "user") {
-    const room = Math.min(620, Math.round(Math.min(COLUMN, width - 48) * 0.85));
-    const text = m.text ? bubble(t, room, markdown(`body-${m.key}`, m.text, t)) : null;
-    if (!m.images?.length) return text;
-    return v_flex().w_full().gap(8)
-      .child(h_flex().w_full().justify_end().flex_wrap().gap(8).children(m.images.map((p, i) => sentImage(t, `img-${m.key}-${i}`, p, sent, machine))))
-      .when(Boolean(text), el => el.child(text));
-  }
-  return div().w_full().text_size(15).text_color(t.foreground).child(markdown(`body-${m.key}`, m.text, t));
+function messageRow(m, { t, sent, machine }) {
+  const body = m.text ? markdown(`body-${m.key}`, m.text, t) : null;
+  if (m.role !== "user") return div().w_full().text_size(15).text_color(t.foreground).child(body);
+
+  // The rule marks the whole prompt, including a message made up of images alone.
+  return v_flex().w_full().border_l(3).border_color(t.accent).pl(15).py(3).gap(8).text_size(15).text_color(t.foreground)
+    .when(m.images?.length, el => el.child(h_flex().w_full().flex_wrap().gap(8)
+      .children(m.images.map((p, i) => sentImage(t, `img-${m.key}-${i}`, p, sent, machine)))))
+    .when(Boolean(body), el => el.child(body));
 }
 
 function diagramRow(m, { t, width }) {

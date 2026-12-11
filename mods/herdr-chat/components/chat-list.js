@@ -7,7 +7,7 @@ import { designPx, designHeight } from "../measure.js";
 const TAIL = 32;
 const MEASURE_AT_ONCE = 12;
 const FADE = 20;
-const rowPadding = m => m.kind === "step" ? 0 : 8;
+const rowPadding = m => m.kind === "step" || m.kind === "tools" || m.kind === "copy" ? 0 : 8;
 
 export class ChatList {
   constructor() {

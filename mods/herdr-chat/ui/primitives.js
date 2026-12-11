@@ -55,20 +55,6 @@ export function clock(ms) {
   return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
-export function disclosure(t, glyph, title, open) {
-  // A row that opens and closes: an icon, its title, and a chevron saying which way it's set.
-  return h_flex().h(30).gap(8).items_center().text_size(13.5).text_color(open ? t.foreground : t.muted)
-    .child(icon(glyph, 14, t.muted))
-    .child(div().flex_shrink(1).min_w(0).truncate().child(title))
-    .child(icon(open ? "chevron-down" : "chevron-right", 13, t.dim));
-}
-
-export function bubble(t, width, body) {
-  // A message from the person: right-aligned, in a rounded bubble up to `width`.
-  return h_flex().w_full().justify_end()
-    .child(div().max_w(width).px(16).py(11).rounded(18).bg(t.raised).text_size(15).text_color(t.foreground).child(body));
-}
-
 export function keyButton(t, id, label, onClick, accent = false) {
   // A small key-like button, as the question card uses for ←, ↑, Esc and the like.
   return div().id(id).h(24).px(9).flex().items_center().rounded(6).cursor_pointer()
