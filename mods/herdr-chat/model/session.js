@@ -58,11 +58,12 @@ function parseTagged(r, line) {
     if (images) e.images = JSON.parse(decodeURIComponent(images));
     r.added.push(e);
   } else if (tag === "M") {
-    const [role, phase, text = "", images] = rest.split("|");
+    const [role, phase, text = "", images, files] = rest.split("|");
     let body = decodeURIComponent(text);
     if (role === "user") body = body.replace(/^\s*<hc from="[^"]*"[^>]*>([\s\S]*?)<\/hc>\s*$/, "$1");
     const m = { kind: "message", role, phase, text: body };
     if (images) m.images = JSON.parse(decodeURIComponent(images));
+    if (files) m.files = JSON.parse(decodeURIComponent(files));
     r.added.push(m);
   }
 }

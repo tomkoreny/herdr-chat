@@ -43,6 +43,33 @@ check("paths herdr didn't place, and placed files that aren't images, stay text"
       placed("/home/a/logo.png should be blue, see /x/herdr-core/default/files/t7/notes.txt"), ("/home/a/logo.png should be blue, see /x/herdr-core/default/files/t7/notes.txt", []))
 check("only images: no text left", placed(PLACED), ("", [PLACED]))
 
+with tempfile.TemporaryDirectory() as work:
+    cache = Path(work, "cache")
+    script = READERS.parent / "prepare-file.py"
+    source = Path(work, "účty_20 2026.png.csv")
+    data = bytes(range(256)) * 1024
+    source.write_bytes(data)
+    def attach():
+        return json.loads(subprocess.check_output([sys.executable, "-I", script, source, cache]))
+    first, second = attach(), attach()
+    Path(second["file"]).unlink()
+    check("removing one of two same-name attachments never deletes the original or the other copy",
+          [source.read_bytes() == data, Path(first["file"]).is_file()], [True, True])
+    source.write_bytes(b"edited")
+    check("a draft keeps the original bytes above the picture resizing threshold",
+          [Path(first["file"]).read_bytes() == data, first["size"]], [True, len(data)])
+    ref = "/home/a/.local/state/herdr-core/default/files/t7/" + Path(first["file"]).name
+    g = readers("omp")
+    g["omp_entry"]({"message": {"role": "user", "content": f"{PLACED} {ref} compare"}})
+    msg = g["entries"][-1]
+    check("file chips keep Unicode and spaces; an image-like substring is not a second preview",
+          [msg["text"], msg.get("images"), msg.get("files")],
+          ["compare", [PLACED], [{"name": source.name, "size": len(data), "path": ref}]])
+    g["add_message"]("user", "", '@"' + ref + '"')
+    check("a file-only message is retained", g["entries"][-1]["text"], "")
+    bad = subprocess.run([sys.executable, "-I", script, work, cache], capture_output=True)
+    check("dropping a directory takes no copy", [bad.returncode != 0, list(cache.iterdir())], [True, [Path(first["file"])]])
+
 U = {k: "00000000-0000-4000-8000-%012d" % i for i, k in enumerate(["u1", "t1", "a1", "u2", "u3"])}
 def entry(kind, u, parent, **rest):
     return {"parentUuid": U[parent] if parent else None, "isSidechain": False, "type": kind, "uuid": U[u], **rest}

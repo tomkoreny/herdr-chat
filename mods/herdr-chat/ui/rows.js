@@ -1,6 +1,6 @@
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { COLUMN, icon, mono } from "./primitives.js";
+import { COLUMN, fileChip, icon, mono } from "./primitives.js";
 import { SENT_DIR, previewFile, pictureFor } from "../images.js";
 import { STEP, summary, stepText, pictureBox } from "../model/transcript.js";
 import { diagramFor } from "../diagrams.js";
@@ -90,8 +90,9 @@ function messageRow(m, { t, sent, machine }) {
   // The rule marks the whole prompt, including a message made up of images alone.
   return v_flex().id(`prompt-${m.key}`).w_full().border_l(3).border_color(t.accent).pl(15).py(3).gap(8).text_size(15).text_color(t.foreground)
     .tooltip("Right-click to edit as a new message")
-    .when(m.images?.length, el => el.child(h_flex().w_full().flex_wrap().gap(8)
-      .children(m.images.map((p, i) => sentImage(t, `img-${m.key}-${i}`, p, sent, machine)))))
+    .when(m.images?.length || m.files?.length, el => el.child(h_flex().w_full().flex_wrap().gap(8)
+      .children((m.images ?? []).map((p, i) => sentImage(t, `img-${m.key}-${i}`, p, sent, machine)))
+      .children((m.files ?? []).map((a, i) => fileChip(t, a).id(`file-${m.key}-${i}`).tooltip(a.path)))))
     .when(Boolean(body), el => el.child(body));
 }
 

@@ -30,23 +30,20 @@ export function canMirror(h) {
   return Boolean(h?.mirror) && !onWindows();
 }
 
-function mention(path) { return /\s/.test(path) ? `@"${path}"` : `@${path}`; }
-
-export function withImages(h, paths, text) {
-  // The message as sent: images named the harness's way ahead of the text (pasted ones went first).
-  if (!paths.length) return text;
-  const style = imageStyle(h);
-  if (style === "paste") return text;
-  const refs = paths.map(p => style === "mention" ? mention(p) : p);
-  return [refs.join(" "), text].filter(Boolean).join(" ");
+function reference(style, path) {
+  const name = /\s/.test(path) ? `"${path}"` : path;
+  return style === "mention" ? `@${name}` : name;
 }
 
-export function draftPastes(h, paths, text) {
-  // The chat's draft as the harness's own box shows it.
-  if (h.images === "paste") return { pastes: [...paths, text], pasted: text };
-  const refs = paths.map(p => h.images === "mention" ? mention(p) : p);
-  const pasted = [refs.join(" "), text].filter(Boolean).join(" ");
-  return { pastes: [pasted], pasted };
+export function attachmentPlan(h, attachments, paths, text) {
+  // Shared by Send and draft mirroring. Only pictures go through a terminal's image paste.
+  const style = imageStyle(h), pictures = [], refs = [];
+  paths.forEach((path, i) => {
+    if (style === "paste" && attachments[i].rel) pictures.push(path);
+    else refs.push(reference(style, path));
+  });
+  if (text) refs.push(text);
+  return { pictures, text: refs.join(" ") };
 }
 
 export function textOfBox(h, box) {
@@ -58,16 +55,16 @@ export function readBack(h, box, m) {
   // The harness's box read back into the chat's draft.
   let s = box;
   if (m && m.textBox && m.textBox !== m.pasted && s.includes(m.textBox)) s = s.replace(m.textBox, m.pasted);
-  const kept = [];
-  let foreign = false;
-  const ours = i => (m && i >= 0 && i < m.images.length ? m.images[i] : null);
-  if (h.images === "paste") {
-    s = s.replace(/\[Image #(\d+)\]\s?/g, (all, k) => { const a = ours(Number(k) - 1); if (a) { kept.push(a); return ""; } foreign = true; return all; });
-  } else if (h.images === "mention") {
-    s = s.replace(/@"([^"]+)"\s?|@(\S+)\s?/g, (all, quoted, bare) => { const a = ours(m ? m.paths.indexOf(quoted ?? bare) : -1); if (a) { kept.push(a); return ""; } return all; });
-    if (/\[Image #\d+\]/.test(s)) foreign = true;
-  } else if (m) {
-    m.paths.forEach((path, i) => { if (s.includes(path)) { kept.push(m.images[i]); s = s.replace(path, "").replace(/^\s+/, ""); } });
-  }
-  return { text: s.replace(/^\s+/, ""), kept, foreign };
+  const kept = [], style = imageStyle(h);
+  let picture = 0;
+  m?.attachments.forEach((a, i) => {
+    const ref = style === "paste" && a.rel ? `[Image #${++picture}]` : reference(style, m.paths[i]);
+    const at = s.indexOf(ref);
+    if (at < 0) return;
+    const end = at + ref.length;
+    if (end < s.length && !/\s/.test(s[end])) return;
+    kept.push(a);
+    s = s.slice(0, at) + s.slice(end + 1);
+  });
+  return { text: s.replace(/^\s+/, ""), kept, foreign: style !== "path" && /\[Image #\d+\]/.test(s) };
 }

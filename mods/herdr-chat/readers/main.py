@@ -21,5 +21,9 @@ for e in (entries[-MAX_ENTRIES:] if state["fresh"] else entries):
     if k == "call": emit("C|" + esc(e["id"]) + "|" + esc(json.dumps(e["call"], separators=(",", ":"), ensure_ascii=False)))
     elif k == "out": emit("O|" + esc(e["id"]) + "|" + esc(e["text"]) + ("|" + esc(json.dumps(e["images"])) if e.get("images") else ""))
     elif k == "reasoning": emit("R|" + esc(e["text"]))
-    else: emit("M|" + e["role"] + "|" + e["phase"] + "|" + esc(e["text"]) + ("|" + esc(json.dumps(e["images"])) if e.get("images") else ""))
+    else:
+        line = "M|" + e["role"] + "|" + e["phase"] + "|" + esc(e["text"])
+        if e.get("images") or e.get("files"): line += "|" + esc(json.dumps(e.get("images", [])))
+        if e.get("files"): line += "|" + esc(json.dumps(e["files"]))
+        emit(line)
 flush()

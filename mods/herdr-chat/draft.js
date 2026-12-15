@@ -15,7 +15,7 @@ export function draftLabel({ text, attachments }) {
 }
 
 function plain({ text, attachments }) {
-  return { text, attachments: attachments.map(({ name, file, rel }) => ({ name, file, rel })) };
+  return { text, attachments: attachments.map(({ name, file, rel, size, path }) => ({ name, file, rel, size, path })) };
 }
 
 // Keep unsent messages separate: retrying one must never send another draft or its images.
@@ -26,7 +26,7 @@ export function recoverDraft(current, failed) {
 }
 
 export function storeDraft(key, { text, attachments, saved = [] }) {
-  // The one writer of kept drafts: text and images always go together, so neither outlives a reload without the other.
+  // Save the text together with the draft's private copies or references to files already sent.
   const all = { ...(shared(DRAFTS_KEY) ?? {}) };
   const entry = text || attachments.length || saved.length ? plain({ text, attachments }) : null;
   if (saved.length) entry.saved = saved.map(plain);
@@ -38,8 +38,8 @@ export function storeDraft(key, { text, attachments, saved = [] }) {
   setShared(DRAFTS_KEY, all);
 }
 
-export function keptImages() {
+export function keptFiles() {
   // Files the kept drafts still show, which cache pruning must leave alone.
   return Object.values(shared(DRAFTS_KEY) ?? {}).flatMap(v => [v, ...(v?.saved ?? [])]
-    .flatMap(d => (d?.attachments ?? []).map(a => a.file)));
+    .flatMap(d => (d?.attachments ?? []).map(a => a.file).filter(Boolean)));
 }

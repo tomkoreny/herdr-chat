@@ -72,7 +72,7 @@ status bar) with the chat and the terminal sharing the work area.
     its reply ends its turn. The card folds while a question card shows;
   - a question card above the reply box when the agent asks something;
   - a reply box that grows to four lines, with a button that opens the system's file picker for
-    images (Herdr 0.1.18 and newer), a round send button in the theme's accent (a Stop button
+    files (Herdr 0.1.18 and newer), a round send button in the theme's accent (a Stop button
     while the agent works) and a line under it naming the terminal it sends to, led by the
     agent's status where its log tells it (OMP: model, thinking level, context, cost);
   - what the chat has to say about something you did (a message that couldn't be sent, a prompt
@@ -113,7 +113,10 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
   back after that: a click in the conversation, to select and copy, keeps it there.
 - **Stop:** while the agent works, the send button stops it (also Esc). A message the agent hands
   back on Stop returns to the reply box.
-- **Images:** drop png, jpg, gif or webp files on the chat, or paste one with Ctrl+V. Images over
+- **Files:** use the paperclip or drop one or more files on the chat. Each document shows its name
+  and size. The chat keeps a copy with the draft and sends it unchanged to the terminal's machine,
+  giving the agent the path there. Removing a draft attachment never removes the original.
+- **Images:** attach png, jpg, gif or webp files the same way, or paste one with Ctrl+V. Images over
   250 KB are shrunk, placed beside the agent's terminal with `hc put`, and attached the way each
   agent attaches images: Claude Code as an `@path` mention, Codex as a pasted path, Pi, OpenCode
   and OMP as the plain path. Images in the conversation show as thumbnails, fetched from the agent's
@@ -276,7 +279,7 @@ to try the mod in (see Notes for building it).
 - reads the plan file an OMP session's log names for a plan's review (20,000 characters of it),
   the clipboard's text when you quote it, and opens the system's file picker when you click the
   attach button;
-- writes image copies and drawn diagrams under `cache/herdr-chat/` in the Herdr home, and deletes
+- writes draft attachments, image copies and drawn diagrams under `cache/herdr-chat/` in the Herdr home, and deletes
   its own files there after a day (delete that folder along with the mod to remove everything);
 - sets the app's `accent` and `selection` colours to a dimmed accent while it runs, so selected
   text stays visible in herdr's text boxes and inline code in replies stays readable (gpui's

@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from "fs";
 import { join, relative } from "path";
 import { stage, MOD } from "./stage.mjs";
-const { HARNESSES, harnessFor, supportedNames, draftPastes, textOfBox, readBack } = await stage().load("harnesses/index.js");
+const { HARNESSES, harnessFor, supportedNames, attachmentPlan, textOfBox, readBack } = await stage().load("harnesses/index.js");
 let failed = 0;
 const check = (name, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -30,10 +30,18 @@ check("an unsupported app has no adapter", harnessFor("nope"), null);
 check("the supported names read as one phrase", supportedNames(), "Claude Code, Codex, Pi, OpenCode or omp");
 
 const paste = { images: "paste" }, mention = { images: "mention" }, path = { images: "path" };
-check("a pasting harness gets the paths pasted ahead of the text", draftPastes(paste, ["/a.png"], "hi"), { pastes: ["/a.png", "hi"], pasted: "hi" });
-check("a mentioning harness gets @paths", draftPastes(mention, ["/a b.png"], "hi").pasted, '@"/a b.png" hi');
+const img = { file: "/a.png", rel: "cache/a.png" }, doc = { file: "/a.pdf", size: 202 };
+check("only images are pasted, even when the file comes first", attachmentPlan(paste, [doc, img], ["/a.pdf", "/a.png"], "hi"),
+  { pictures: ["/a.png"], text: "/a.pdf hi" });
+check("a mentioning harness gets quoted @paths", attachmentPlan(mention, [img, doc], ["/a b.png", "/a b.pdf"], "hi").text, '@"/a b.png" @"/a b.pdf" hi');
+check("a file without accompanying text still reaches a path harness", attachmentPlan(path, [doc], ["/remote/a.pdf"], ""),
+  { pictures: [], text: "/remote/a.pdf" });
 check("pasted image placeholders are left out of the box's text", textOfBox(paste, "[Image #1] hi"), "hi");
-const img = { file: "/a.png" }, mirror = { images: [img], paths: ["/a.png"], textBox: "", pasted: "" };
+const mirror = { attachments: [doc, img], paths: ["/a.pdf", "/a.png"], textBox: "", pasted: "" };
+check("numbered placeholders count only pictures in a mixed draft", readBack(paste, "[Image #1] /a.pdf hi", mirror),
+  { text: "hi", kept: [doc, img], foreign: false });
+check("a removed file stays removed while an unknown pasted image is retained in the terminal", readBack(paste, "[Image #2] hi", mirror),
+  { text: "[Image #2] hi", kept: [], foreign: true });
 check("a path harness keeps the image whose path is still in its box", readBack(path, "/a.png hi", mirror), { text: "hi", kept: [img], foreign: false });
 
 const ids = Object.keys(HARNESSES);

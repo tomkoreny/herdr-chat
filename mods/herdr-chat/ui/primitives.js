@@ -1,5 +1,5 @@
 import { div, svg, image } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { settings, run } from "herdr";
 import { ICONS } from "../common.js";
 
@@ -7,6 +7,17 @@ export const COLUMN = 740;
 
 export function icon(name, size, color) { return svg(`${ICONS}/${name}.svg`).size(size).flex_none().text_color(color); }
 export function mono() { return settings().font_family || settings().font || "JetBrains Mono"; }
+
+export function fileChip(t, { name, size }, removable = false) {
+  const unit = size < 1000 ? 0 : Math.min(4, Math.floor(Math.log10(size) / 3));
+  const amount = unit ? Number((size / 1000 ** unit).toFixed(1)) : size;
+  return h_flex().h(removable ? 64 : 50).w(208).max_w_full().pl(12).pr(removable ? 26 : 12).gap(9).items_center()
+    .rounded(10).border_1().border_color(t.border).bg(t.raised)
+    .child(icon("file", 20, t.muted))
+    .child(v_flex().flex_1().min_w(0).gap(2)
+      .child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(name))
+      .child(div().text_size(11.5).text_color(t.muted).child(`${amount} ${["B", "KB", "MB", "GB", "TB"][unit]}`)));
+}
 
 export function programIcon(p, size, color) {
   // A program's icon, as herdr's program table says to draw it.

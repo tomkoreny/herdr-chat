@@ -1,6 +1,6 @@
 import argparse, glob, json, os, re, sys
 from datetime import datetime, timezone
-from urllib.parse import quote
+from urllib.parse import quote, unquote as url_unquote
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--app", required=True)
@@ -49,10 +49,19 @@ def clip(s):
 
 def add_message(role, phase, text, images=()):
     text = str(text or "").strip()
-    if not text and not images: return
+    files = []
+    if role == "user" and "hcf-" in text:
+        def take_file(m):
+            path = m.group(1) or m.group(2)
+            _, size, _, name = leaf(path).split("-", 3)
+            files.append({"name": url_unquote(name.replace("_", "%")), "size": int(size), "path": path})
+            return ""
+        text = PLACED_FILE.sub(take_file, text).strip()
+    if not text and not images and not files: return
     if len(text) > 12000: text = text[:12000] + "\n" + ELLIPSIS
     e = {"kind": "message", "role": role, "phase": phase, "text": text}
     if images: e["images"] = [str(p or "") for p in images]
+    if files: e["files"] = files
     entries.append(e)
 
 def add_reasoning(text):
@@ -68,7 +77,10 @@ def set_output(cid, text, images=()):
     if cid: entries.append({"kind": "out", "id": cid, "text": clip(text), **({"images": list(images)} if images else {})})
 
 PLACED = r'herdr-core[\\/][^\\/"\s]+[\\/]files[\\/]'
-PLACED_PATH = r'[^"\s]*' + PLACED + r'[^"\s]*\.(?:png|jpe?g|gif|webp)'
+# Only a chat snapshot's distinctive basename is a file chip. Never stat or fetch a path from a log.
+FILE_TAIL = PLACED + r'[^\\/"\s]+[\\/]hcf-\d{1,20}-\w+-[\w.-]+'
+PLACED_FILE = re.compile(r'(?<!\S)@?(?:"([^"\n]*?%s)"|([^"\s]*?%s))(?=\s|$)' % (FILE_TAIL, FILE_TAIL))
+PLACED_PATH = r'[^"\s]*' + PLACED + r'[^"\s]*\.(?:png|jpe?g|gif|webp)(?![\w.%-])'
 PLACED_QUOTED = r'[^"]*' + PLACED + r'[^"]*\.(?:png|jpe?g|gif|webp)'
 PLACED_IMAGE = re.compile(r'<image\s+name=(\[Image #\d+\])\s+path="(%s)">(?:\s*</image>)?|@?"(%s)"|@?(%s)' % (PLACED_QUOTED, PLACED_QUOTED, PLACED_PATH), re.I)
 

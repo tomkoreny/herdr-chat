@@ -113,7 +113,7 @@ export function digest(m) {
   let d = DIGESTS.get(m);
   if (d === undefined) {
     d = m.kind === "diagram" ? `${m.lang}-${hash(m.text)}`
-      : m.text != null ? hash(sample(m.text) + (m.images ?? []).join("|"))
+      : m.text != null ? hash(sample(m.text) + (m.images?.join("|") ?? "") + (m.files?.map(f => f.path).join("|") ?? ""))
       : m.src != null ? hash(`${m.src}\n${m.owner ?? ""}`)
       : hash((m.calls ?? []).map(callDigest).join("|"));
     DIGESTS.set(m, d);

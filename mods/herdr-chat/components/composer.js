@@ -3,20 +3,24 @@ import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
 import { shared, hc, exec, checking } from "herdr";
 import * as app from "herdr";
 import { ICONS, chatKey, sessionOf } from "../common.js";
-import { onWindows, modFile, removeFiles, pruneOld } from "../platform.js";
+import { onWindows, modFile, python, removeFiles, pruneOld } from "../platform.js";
 import { target, sendMessage, pressKeys, inputBox } from "../terminal.js";
-import { imageStyle, canMirror, withImages, draftPastes, textOfBox, readBack } from "../harnesses/index.js";
-import { savedDraft, storeDraft, keptImages, recoverDraft, draftLabel } from "../draft.js";
+import { canMirror, attachmentPlan, textOfBox, readBack } from "../harnesses/index.js";
+import { savedDraft, storeDraft, keptFiles, recoverDraft, draftLabel } from "../draft.js";
 import { IMAGE_FILE, attachDir, attachName, ATTACH_DIR, keepSent, sentNames, fetchSent, previewName, previewFile, staleSent, dropSent, PREVIEW_RETRY } from "../images.js";
 import { Dictation } from "../dictation.js";
 import { lineMove } from "../model/caret.js";
-import { COLUMN, icon } from "../ui/primitives.js";
+import { COLUMN, fileChip, icon } from "../ui/primitives.js";
 import { SkillMenu } from "./skill-menu.js";
 import { skillToken } from "../model/skills.js";
 import { statusParts } from "../model/status.js";
 
 const DRAFT_PAUSE = 400;
 const SENT_PRUNE_EVERY = 3600000;
+
+function signature(text, attachments) {
+  return `${text}\u0000${attachments.map(a => a.file ?? a.path).join("|")}`;
+}
 
 export class Composer {
   constructor(host, cx) {
@@ -54,6 +58,7 @@ export class Composer {
     }
     this.menu = new SkillMenu(this, cx);
     this.attachments = []; this.saved = [];
+    this.preparing = new Map();
     this.dictation = new Dictation({
       focus: () => this.focus(),
       insert: (text, owner, cx) => {
@@ -106,17 +111,18 @@ export class Composer {
   }
 
   pushDraft(t, session, cx) {
-    const text = this.input.value(), images = this.attachments.slice();
-    const sig = `${text}\u0000${images.map(a => a.file).join("|")}`;
+    const text = this.input.value(), attachments = this.attachments.slice();
+    const sig = signature(text, attachments);
     if (this.mirror?.session === session && this.mirror.sig === sig) return;
     this.queueMirror(cx, async () => {
-      const paths = await this.placeImages(t, images);
-      const { pastes, pasted } = draftPastes(t.harness, paths, text);
+      const paths = await this.placeAttachments(t, attachments);
+      const { pictures: pastes, text: pasted } = attachmentPlan(t.harness, attachments, paths, text);
+      if (pasted) pastes.push(pasted);
       const r = await inputBox("set", t, JSON.stringify(pastes));
       if (!r.ok) return;
       const box = r.box ?? "";
       const textBox = textOfBox(t.harness, box);
-      this.mirror = { session, sig, images, paths, pasted, textBox, box, foreign: false };
+      this.mirror = { session, sig, attachments, paths, pasted, textBox, box, foreign: false };
     });
   }
 
@@ -131,24 +137,24 @@ export class Composer {
       if (m && box === m.box) return;
       const { text, kept, foreign } = readBack(t.harness, box, m);
       if (foreign) {
-        this.mirror = { ...(m ?? { session, sig: "", images: [], paths: [], pasted: "", textBox: "" }), box, foreign: true };
+        this.mirror = { ...(m ?? { session, sig: "", attachments: [], paths: [], pasted: "", textBox: "" }), box, foreign: true };
         this.host.note = `${t.label}'s input box has an image that was pasted into the terminal itself, and ${t.label} keeps that image where the chat can't read it. Send that draft from the Terminal view, or remove the image there.`;
         cx.notify();
         return;
       }
-      const dropped = this.attachments.filter(a => m?.images.includes(a) && !kept.includes(a));
-      this.forget(dropped.map(a => a.file));
-      this.attachments = [...new Set([...kept, ...this.attachments.filter(a => !m?.images.includes(a))])];
+      const dropped = this.attachments.filter(a => m?.attachments.includes(a) && !kept.includes(a));
+      this.forget(dropped);
+      this.attachments = [...kept, ...this.attachments.filter(a => !m?.attachments.includes(a))];
       if (text !== this.input.value()) this.input.set_value(text);
-      const sig = `${text}\u0000${this.attachments.map(a => a.file).join("|")}`;
-      this.mirror = { ...(m ?? { session, images: [], paths: [], pasted: "", textBox: "" }), session, sig, box, foreign: false };
+      const sig = signature(text, this.attachments);
+      this.mirror = { ...(m ?? { session, attachments: [], paths: [], pasted: "", textBox: "" }), session, sig, box, foreign: false };
       this.keepDraft(cx);
       cx.notify();
     });
   }
 
   keepDraft(cx) {
-    // Saves the reply box's draft (text and images) once typing pauses, so a reload of the chat keeps it.
+    // Save text and attachments once typing pauses, so a reload of the chat keeps them.
     const key = this.host.key, token = this.draftToken = (this.draftToken ?? 0) + 1;
     if (!key) return;
     cx.spawn(async cx => {
@@ -198,7 +204,8 @@ export class Composer {
     const load = (images, cx) => {
       const { text, attachments } = this.draft(), saved = this.saved.slice();
       if (text || attachments.length) saved.unshift({ text, attachments });
-      this.loadDraft({ text: m.text, attachments: images, saved });
+      // Documents already live beside this terminal. Reuse their references, never a local path from a log.
+      this.loadDraft({ text: m.text, attachments: [...images, ...(m.files ?? [])], saved });
       storeDraft(owner, this.draft());
       this.focus(); cx.notify();
     };
@@ -209,7 +216,7 @@ export class Composer {
         const image = await this.prepareFile(`${attachDir()}/sent/${f}`);
         if (image) images.push(image);
         if (!image || this.host.key !== owner) {
-          this.forget(images.map(a => a.file));
+          this.forget(images);
           cx.notify(); return;
         }
       }
@@ -217,11 +224,12 @@ export class Composer {
     });
   }
 
-  async placeImages(t, attached) {
-    // `hc put` each image beside the agent's terminal (this computer or another) and return where they landed.
+  async placeAttachments(t, attached) {
+    // Put each local snapshot beside this terminal, even when it runs on another machine.
     const placed = [];
     const where = sessionOf(t);
     for (const a of attached) {
+      if (a.path) { placed.push(a.path); continue; }
       if (a.placed?.[where]) { placed.push(a.placed[where]); continue; }
       const r = await hc(["put", "--json", t.address, a.file]);
       let path = null;
@@ -251,7 +259,7 @@ export class Composer {
   }
 
   attach(a, cx, owner) {
-    // Adds an image to the session it was added in, even if another one shows now.
+    // Keep an attachment in the session that requested it, even after a tab switch.
     if (owner === this.host.key) { this.attachments.push(a); this.keepDraft(cx); }
     else {
       const d = savedDraft(owner) ?? { text: "", attachments: [] };
@@ -260,16 +268,22 @@ export class Composer {
     cx.notify();
   }
 
-  forget(files) {
-    // Deletes preview copies: after a send, or when one is removed from the box.
-    removeFiles(files);
+  forget(attachments) {
+    // Only local draft copies are ours to remove; paths from the transcript never are.
+    removeFiles(attachments.map(a => a.file).filter(Boolean));
   }
 
   keepSent(attached, placed, t, cx) {
-    // Sent images keep their previews in sent/ for the transcript.
     if (!attached.length) return;
+    const previews = [], paths = [], files = [];
+    attached.forEach((a, i) => {
+      if (a.rel) { previews.push(a.file); paths.push(placed[i]); }
+      else files.push(a);
+    });
+    this.forget(files);
+    if (!previews.length) return;
     cx.spawn(async cx => {
-      for (const n of await keepSent(attached.map(a => a.file), placed, t.machine)) this.sent.add(n);
+      for (const n of await keepSent(previews, paths, t.machine)) this.sent.add(n);
       cx.notify();
     });
   }
@@ -308,11 +322,16 @@ export class Composer {
   }
 
   pruneCache() {
-    // Preview copies left by a copy that closed before sending them: anything older than a day.
-    pruneOld(attachDir(), keptImages().map(f => f.split(/[\\/]/).pop()), ["sent"]);
+    // Discard abandoned draft copies after a day, but never a saved attachment.
+    pruneOld(attachDir(), keptFiles().map(f => f.split(/[\\/]/).pop()), ["sent"]);
   }
 
   async prepareFile(source, label = source.split(/[\\/]/).pop()) {
+    if (!IMAGE_FILE.test(source)) {
+      const r = await python(["-I", modFile("prepare-file.py"), source, attachDir()]);
+      if (r?.code !== 0) throw new Error(r?.stderr?.trim() || "couldn't copy this file");
+      return JSON.parse(r.stdout);
+    }
     const name = attachName(source);
     const file = await this.prepare({
       unix: [modFile("prepare-image.sh"), source, attachDir(), name],
@@ -321,16 +340,25 @@ export class Composer {
     return file && { name: label, file, rel: `${ATTACH_DIR}/${file.split(/[\\/]/).pop()}` };
   }
 
-  dropFiles(paths, cx) {
-    // Dropped files: images get a preview copy (shrunk when big) and are attached; anything else is ignored.
-    const images = paths.filter(p => IMAGE_FILE.test(p));
-    if (!images.length) { this.host.note = "Only images can be attached (png, jpg, gif, webp)."; cx.notify(); return; }
-    const owner = this.host.key;
+  dropFiles(paths, cx, owner = this.host.key) {
+    if (!owner || !paths.length) return;
+    // Don't send a partial selection while the remaining files are still being copied.
+    this.preparing.set(owner, (this.preparing.get(owner) ?? 0) + 1);
+    cx.notify();
     cx.spawn(async cx => {
-      for (const source of images) {
-        const image = await this.prepareFile(source);
-        if (image) this.attach(image, cx, owner);
-        else cx.notify();
+      try {
+        for (const source of paths) {
+          try {
+            const attachment = await this.prepareFile(source);
+            if (attachment) this.attach(attachment, cx, owner);
+          } catch (e) {
+            this.host.said.say(owner, `Couldn't attach ${source.split(/[\\/]/).pop()}: ${e.message}`);
+          }
+        }
+      } finally {
+        const left = this.preparing.get(owner) - 1;
+        if (left) this.preparing.set(owner, left); else this.preparing.delete(owner);
+        cx.notify();
       }
     });
   }
@@ -349,13 +377,13 @@ export class Composer {
     });
   }
 
-  pickImages(cx) {
-    // The system's file picker (Herdr 0.1.18 and newer), for attaching without a drag: what's picked is attached as dropped files are.
+  pickFiles(cx) {
+    const owner = this.host.key;
     cx.spawn(async cx => {
       let paths;
-      try { paths = await app.pickFiles({ prompt: "Attach images", multiple: true }); }
-      catch { this.host.note = "The file picker didn't open: drop or paste the image instead."; cx.notify(); return; }
-      if (paths?.length) this.dropFiles(paths, cx);
+      try { paths = await app.pickFiles({ prompt: "Attach files", multiple: true }); }
+      catch { this.host.note = "The file picker didn't open: drop the files instead."; cx.notify(); return; }
+      if (paths?.length) this.dropFiles(paths, cx, owner);
     });
   }
 
@@ -383,14 +411,13 @@ export class Composer {
 
   attachmentStrip(t) {
     return h_flex().w_full().flex_wrap().gap(8).pt(2).pb(4)
-      .children(this.attachments.map((a, i) => div().id(`attachment-${i}`).relative().size(64).flex_none().rounded(10).overflow_hidden()
-        .border_1().border_color(t.border).bg(t.raised)
-        .tooltip(a.name)
-        .child(image(a.rel).size_full())
+      .children(this.attachments.map((a, i) => (a.rel
+        ? div().size(64).flex_none().rounded(10).overflow_hidden().border_1().border_color(t.border).bg(t.raised).child(image(a.rel).size_full())
+        : fileChip(t, a, true)).id(`attachment-${i}`).relative().tooltip(a.name)
         .child(div().id(`attachment-remove-${i}`).absolute().top(3).right(3).size(18).flex().items_center().justify_center()
           .rounded(9).bg(t.background).border_1().border_color(t.border).text_color(t.muted).cursor_pointer()
           .hover(s => s.text_color(t.foreground))
-          .on_click((_e, cx) => { cx.stop_propagation(); this.forget(this.attachments.splice(i, 1).map(x => x.file)); this.keepDraft(cx); cx.notify(); })
+          .on_click((_e, cx) => { cx.stop_propagation(); this.forget(this.attachments.splice(i, 1)); this.keepDraft(cx); cx.notify(); })
           .child(icon("close", 10, t.muted)))));
   }
 
@@ -407,7 +434,7 @@ export class Composer {
 
   send(cx) {
     const t = target(), raw = this.input.value(), typed = raw.trim(), attached = this.attachments;
-    if (!t || chatKey(t) !== this.host.key || (!typed && !attached.length) || this.host.sending || this.dictation.owner) return;
+    if (!t || chatKey(t) !== this.host.key || (!typed && !attached.length) || this.host.sending || this.preparing.has(this.host.key) || this.dictation.owner) return;
     this.host.sending = true;
     // What the send before this one was told goes: this one gets its own word, or none.
     this.host.note = "";
@@ -430,26 +457,18 @@ export class Composer {
             throw new Error(`${t.label}'s input box has an image pasted in the terminal. Send that draft from the terminal, or clear it there, first.`);
           if ((await inputBox("set", t, "[]")).ok) this.mirror = null;
         }
-        const placed = await this.placeImages(t, attached);
-        if (imageStyle(t.harness) === "paste") {
-          for (const path of placed) {
-            const p = await inputBox("paste", t, path);
-            if (!p.ok) throw new Error(`Couldn't paste the image into ${t.label}: ${p.error}`);
-          }
-          if (!typed) {
-            const k = await pressKeys(t, ["enter"]);
-            if (k.code !== 0) throw new Error(k.stderr || "Send failed");
-            this.keepSent(attached, placed, t, cx);
-            if (owner === this.host.key) this.host.list.follow();
-            return;
-          }
+        const placed = await this.placeAttachments(t, attached);
+        const plan = attachmentPlan(t.harness, attached, placed, typed);
+        for (const path of plan.pictures) {
+          const p = await inputBox("paste", t, path);
+          if (!p.ok) throw new Error(`Couldn't paste the image into ${t.label}: ${p.error}`);
         }
-        const r = await sendMessage(t, withImages(t.harness, placed, typed), t.status === "blocked");
+        const r = plan.text ? await sendMessage(t, plan.text, t.status === "blocked") : await pressKeys(t, ["enter"]);
         if (r.code !== 0) throw new Error(r.stderr || "Send failed");
         if (t.harness.skills?.enterTwice && skillToken(typed, [t.harness.skills.invoke[0]])) { await cx.sleep(400); await pressKeys(t, ["enter"]); }
         this.keepSent(attached, placed, t, cx);
         if (owner !== this.host.key) return;
-        this.mirror = { session: sessionOf(t), sig: "\u0000", images: [], paths: [], pasted: "", textBox: "", box: "", foreign: false };
+        this.mirror = { session: sessionOf(t), sig: "\u0000", attachments: [], paths: [], pasted: "", textBox: "", box: "", foreign: false };
         this.host.list.follow();
         if (typed.startsWith("/")) this.host.card.lookAgain(cx, t, true);
       } catch (e) {
@@ -493,7 +512,8 @@ export class Composer {
     const parts = statusParts(status, this.menu.command(active, switches.model)?.choices);
     // While an ask form waits, a message isn't an answer to it; while a list of choices or a picker shows, none is sent.
     const instead = this.host.card.blocksMessage(active) || (this.host.card.formWaits(active) ? "A message here is sent in place of the form's answers" : "");
-    if (!parts) return hint.child(instead || `Sends to the live ${active.label} terminal · drop or paste an image to attach it`);
+    const help = this.preparing.has(this.host.key) ? "Preparing attachments…" : instead || `Sends to the live ${active.label} terminal · drop files or paste images`;
+    if (!parts) return hint.child(help);
     const chip = (id, label, command, current) => {
       const can = Boolean(command && this.menu.command(active, command)?.choices?.length) && active.status !== "blocked";
       return h_flex().id(id).flex_none().h(22).px(7).gap(3).items_center().rounded(6).text_color(t.muted)
@@ -507,12 +527,12 @@ export class Composer {
       .when(Boolean(parts.model), el => el.child(chip("status-model", parts.model, switches.model, parts.modelId)))
       .when(Boolean(parts.effort), el => el.child(chip("status-effort", parts.effort, switches.effort, parts.effortId)))
       .when(Boolean(facts), el => el.child(div().flex_none().px(7).child(facts)))
-      .child(div().flex_1().min_w(0).truncate().text_right().child(instead || `Sends to the live ${active.label} terminal · drop or paste images`));
+      .child(div().flex_1().min_w(0).truncate().text_right().child(help));
   }
 
   render(t, active, status) {
     // The reply box: attachments, the text, the send or stop button, and the status line under it (`status`, the shown session's).
-    const ready = !this.blank() && !this.host.sending && !this.dictation.owner && Boolean(active);
+    const ready = !this.blank() && !this.host.sending && !this.preparing.has(this.host.key) && !this.dictation.owner && Boolean(active);
     const stopping = active?.status === "working" && this.blank();
     const menu = this.menu.render(t, active), voice = this.dictation.status(t);
     const saved = this.saved[0];
@@ -538,8 +558,8 @@ export class Composer {
           })
           .child(Textarea.new(this.input).w_full().text_size(15).text_color(t.foreground))))
         .when(typeof app.pickFiles === "function", el => el.child(div().id("attach").size(32).flex_none().flex().items_center().justify_center().rounded(16)
-          .text_color(t.muted).cursor_pointer().tooltip("Attach images").hover(s => s.bg(t.raised).text_color(t.foreground))
-          .on_click((_e, cx) => this.pickImages(cx)).child(svg(`${ICONS}/image.svg`).size(16))))
+          .text_color(t.muted).cursor_pointer().tooltip("Attach files").hover(s => s.bg(t.raised).text_color(t.foreground))
+          .on_click((_e, cx) => this.pickFiles(cx)).child(svg(`${ICONS}/paperclip.svg`).size(17))))
         .child(this.dictation.button(t, active))
         .child(stopping
           ? div().id("stop").size(32).flex_none().flex().items_center().justify_center().rounded(16)
