@@ -1,3 +1,6 @@
+if A.btw is not None:
+    print(json.dumps(omp_btw(A.btw), separators=(",", ":")))
+    sys.exit(0)
 if A.skills:
     emit_skills()
     sys.exit(0)

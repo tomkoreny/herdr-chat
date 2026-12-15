@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { parseChoices, parsePrompt, keysFor, looksLikePrompt, promptLines, typedAnswer, previewKey, fullPreview, promptText } from "../mods/herdr-chat/model/prompts.js";
+import { parseChoices, parsePrompt, keysFor, looksLikePrompt, promptLines, typedAnswer, previewKey, fullPreview, promptText, btwScreen } from "../mods/herdr-chat/model/prompts.js";
 import claudeCode from "../mods/herdr-chat/harnesses/claude-code.js";
 import codex from "../mods/herdr-chat/harnesses/codex.js";
 import pi from "../mods/herdr-chat/harnesses/pi.js";
@@ -222,6 +222,24 @@ check("OMP: a list that shows only the description under its cursor keeps that o
   labels(listDescribed) === "Red,Orange,Yellow,Green,Blue,Indigo,Violet,Black,White,Grey,Brown" && listDescribed.options[8].selected
   && listDescribed.options[8].desc.join() === "The colour white, as the rainbow has it." && listDescribed.options.every((o, i) => i === 8 || !o.desc.length)
   && listDescribed.more === false && listDescribed.earlier === false);
+// OMP 19.6: the side panel above the main editor, including a screen whose title was cut off.
+const side = (title, body, keys) => [`╭─ ${title} ─────╮`, "│    │", ...body.map(l => `│ ${l}   │`), "│    │", `│ ${keys}   │`, "╰─────────────╯", "", "  󱊷 Running", "❯", " ⠙ 6s · GPT"].join("\n");
+const pending = side("/btw Which region?", [" Waiting for response…"], "󱊷 to cancel");
+const partial = pending.slice(pending.indexOf("\n"));
+const sideAnswer = side("/btw Which region?", ["❯ First", "  Second"], "c to copy · f to follow up · 󱊷 to close");
+const history = side("BTW history", [" History (2)   │   Details", " 17:47 Complete Which region?"], "󱊷 close · 󰌒/Ctrl+/ switch pane · f/󰌑 follow up");
+check("OMP: a side question's cancel hint never asks for input, even without the title",
+  [pending, partial].every(s => btwScreen(s)?.running && !looksLikePrompt(s, omp)) && btwScreen(pending).question === "Which region?");
+check("OMP: an answer with a list is not a picker and its key hints aren't answer text",
+  !parsePrompt(omp, sideAnswer) && !looksLikePrompt(sideAnswer, omp) && btwScreen(sideAnswer)?.preview === "❯ First\n  Second" && !btwScreen(sideAnswer).running);
+const behind = "previous terminal history\n╰──────────╯\n";
+const clipped = behind + sideAnswer.slice(sideAnswer.indexOf("│"));
+check("OMP: a long answer that scrolls its title off the screen stays open through completion",
+  btwScreen(clipped.replace("c to copy · f to follow up · 󱊷 to close", "󱊷 to cancel"), true)?.running && btwScreen(clipped)?.running === false);
+check("OMP: side question history isn't a prompt, even with its own editor open",
+  [history, side("BTW history", ["Topic: Which region?", "Follow up:"], "󰌑 send · 󱊷 cancel")].every(s => btwScreen(s)?.history && !looksLikePrompt(s, omp)));
+check("OMP: a real confirmation or console after a side question keeps its keys",
+  !btwScreen(`${pending}\n${shown("omp19-confirm")}`) && !btwScreen(shown("omp19-console")) && !btwScreen(side("Other", ["Waiting for response…"], "󱊷 to cancel")));
 const console19 = shown("omp19-console");
 check("OMP: a console waiting for input has no choices but is a prompt, which other agents' footers don't make it",
   parsePrompt(omp, console19) === null && looksLikePrompt(console19, omp) && !looksLikePrompt(console19));

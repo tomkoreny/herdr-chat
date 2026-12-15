@@ -2,11 +2,12 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState, TextView } from "gpui-base";
 import { switchTo, sessionOf, chatKey } from "../common.js";
 import { onWindows } from "../platform.js";
-import { target, readPrompt, pressKeys, sendMessage, inputBox } from "../terminal.js";
-import { parsePrompt, looksLikePrompt, promptLines, keysFor, typedAnswer, sameOption, previewKey, fullPreview } from "../model/prompts.js";
+import { target, readPrompt, readScreen, pressKeys, sendMessage, inputBox } from "../terminal.js";
+import { parsePrompt, looksLikePrompt, promptLines, keysFor, typedAnswer, sameOption, previewKey, fullPreview, promptText, btwScreen } from "../model/prompts.js";
 import { shared } from "herdr";
 import { COLUMN, mono, keyButton, checkbox, cardTitle } from "../ui/primitives.js";
 import { AskForm } from "./ask-form.js";
+import { BtwPanel } from "./btw-panel.js";
 
 const BODY_HEIGHT = 264;
 const ROW_CHARS = 96;
@@ -58,6 +59,7 @@ export class QuestionCard {
     // instead, from the session's log (see AskForm). `host` is the view: its `sending` lock, `note`, `key` and `list`.
     this.host = host;
     this.form = new AskForm(host);
+    this.btw = new BtwPanel(host);
     this.choices = null; this.screen = ""; this.unread = false; this.currentStep = "";
     this.approval = null; this.plan = null;
     this.cardFold = ""; this.cardFolded = false;
@@ -73,7 +75,7 @@ export class QuestionCard {
 
   get showing() {
     // Whether a question, a form or an unparsed prompt is shown.
-    return Boolean(this.choices || this.unread || this.form.visible(target()));
+    return Boolean(this.choices || this.unread || this.form.visible(target()) || this.btw.visible);
   }
 
   notice(cx, t, status) {
@@ -86,13 +88,20 @@ export class QuestionCard {
       if (this.host.list.following) this.host.list.follow();
       cx.notify();
     }
-    if (t && !waiting(t) && (this.choices || this.unread) && Date.now() - (this.idleReadAt ?? 0) >= IDLE_READ_EVERY) { this.idleReadAt = Date.now(); this.read(cx, t); }
+    const every = this.btw.pollEvery(t) || (t && !waiting(t) && (this.choices || this.unread) ? IDLE_READ_EVERY : 0);
+    if (every && Date.now() - (this.idleReadAt ?? 0) >= every) { this.idleReadAt = Date.now(); this.read(cx, t); }
+  }
+
+  history(cx, t) {
+    // Browsing the saved topics doesn't open a modal over OMP's main editor.
+    this.btw.history(cx, t);
   }
 
   blocksMessage(t) {
     // Why a message can't be typed into what agent `t` shows, or "" (the reply box says it under itself, and when one is sent anyway). A
     // list of choices takes Enter as its answer, so a message typed into it picks the row under the cursor, and so does one typed into a
     // picker an idle agent has open. A list that says it takes typing (an approval, which a message denies) takes it.
+    if (this.btw.modal) return "Close /btw history before sending a main reply";
     if (this.choices?.takesText === false) return "Answer in the card first, or cancel it with Esc: a message would pick its highlighted choice";
     if (this.unread && !waiting(t) && t.harness.prompt?.boxed) return `Close what ${t.label} has open first (Esc), or open the terminal: a message would be typed into it`;
     return "";
@@ -112,6 +121,7 @@ export class QuestionCard {
 
   clear() {
     // Forgets the question: another conversation is shown.
+    this.btw.clear();
     this.screen = ""; this.choices = null; this.unread = false;
     this.previews = new Map();
   }
@@ -291,10 +301,11 @@ export class QuestionCard {
 
   render(t, active) {
     // The card for a prompt on screen: a form, a question with its choices, or a blocked agent's last lines.
+    if (this.btw.modal) return this.btw.render(t, active);
     if (this.form.visible(active)) return this.form.render(t, active);
     if (this.form.settling || this.form.sent) return null;
     const q = active && waiting(active) ? this.choices : null;
-    if (active?.status !== "blocked" && !q && !this.unread) return null;
+    if (active?.status !== "blocked" && !q && !this.unread) return this.btw.render(t, active);
     // What the log says of a blocked agent's dialog: the call it asks leave for, drawn when the screen's dialog can't be read as choices,
     // and the plan it put up for review, which the dialog's choices are about.
     const leave = active.status === "blocked" && !q && active.harness.prompt?.approve ? this.approval : null;
@@ -397,11 +408,11 @@ export class QuestionCard {
       .when(Boolean(plan.more), el => el.child(div().text_size(11.5).text_color(t.dim).child("The plan goes on: open the terminal to read the rest.")));
   }
 
-  read(cx, t) {
+  read(cx, t, switched = false) {
     // Reads the agent's screen for a question while it works or is blocked (Pi asks while working). An agent that draws its prompts in a
     // box is read while idle too, right after a command run from the chat (lookAgain) and for as long as its box shows: a picker a
     // command opens isn't reported as blocked.
-    if (!waiting(t) && !(t.harness.prompt?.boxed && (Date.now() < (this.lookUntil ?? 0) || this.choices || this.unread))) {
+    if (!waiting(t) && !(t.harness.prompt?.boxed && (switched || this.btw.visible || Date.now() < (this.lookUntil ?? 0) || this.choices || this.unread))) {
       if (this.screen) { this.screen = ""; this.choices = null; this.unread = false; cx.notify(); }
       return;
     }
@@ -409,7 +420,11 @@ export class QuestionCard {
     this.readingScreen = true;
     cx.spawn(async cx => {
       try {
-        const text = (await readPrompt(t)) ?? "";
+        const raw = await readScreen(t, 26);
+        if (raw == null || chatKey(t) !== this.host.key) return;
+        const side = t.harness.id === "omp" && btwScreen(raw, this.btw.tracking);
+        if (t.harness.id === "omp") this.btw.observe(cx, t, side);
+        const text = side ? "" : promptText(raw);
         const asked = !t.harness.prompt?.boxed || t.status === "blocked";
         if (text !== this.screen || asked !== this.asked) {
           this.screen = text; this.asked = asked;
@@ -426,7 +441,7 @@ export class QuestionCard {
         }
       } finally {
         this.readingScreen = false;
-        if (this.screenAgain) { this.screenAgain = false; const now = target(); if (now && chatKey(now) === this.host.key) this.read(cx, now); }
+        if (this.screenAgain) { this.screenAgain = false; const now = target(); if (now && chatKey(now) === this.host.key) this.read(cx, now, true); }
       }
     });
   }

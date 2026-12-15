@@ -62,7 +62,7 @@ function findFooter(lines, end) {
   return -1;
 }
 
-function boxOf(screen) {
+function boxOf(screen, clipped = false) {
   // The dialog a boxed harness has open at the end of its screen: its title, its lines without the frame, in the sections its rules divide
   // them into, and the key hints at its foot ("" when it ends on none; `keyed` says whether any line names a key). Null when the screen
   // ends on no box, or on a tool call's. A box whose top the screen's end cut off is read without a title.
@@ -73,7 +73,7 @@ function boxOf(screen) {
   let top = bottom - 1;
   while (top >= 0 && !BOX_TOP.test(lines[top]) && /^\s*[│├]/.test(lines[top])) top--;
   const titled = top >= 0 && BOX_TOP.test(lines[top]);
-  if (titled ? TOOL_BOX.test(lines[top]) : top > 0) return null;
+  if (titled ? TOOL_BOX.test(lines[top]) : top > 0 && !clipped) return null;
   const sections = [[]];
   for (const l of lines.slice(top + 1, bottom)) {
     if (BOX_RULE.test(l)) sections.push([]);
@@ -91,6 +91,29 @@ function boxOf(screen) {
   return { title: titled ? /^\s*╭─\s(.+?)\s─/.exec(lines[top])?.[1] ?? "" : "", sections, hints, keyed };
 }
 
+// OMP puts a side answer in the same frame as a picker. Its Esc hint belongs to the answer, not the main turn.
+// A short terminal can cut the heading off: only the specific waiting line or follow-up footer identifies it then.
+function sideBox(box) {
+  if (!box) return false;
+  if (box.title === "BTW history" || box.title.startsWith("/btw ")) return true;
+  return !box.title && (/\bto follow up\b/.test(box.hints) ||
+    (/\bto cancel\b/.test(box.hints) && box.sections.some(s => s.some(l => /^(?:\S+\s+)?Waiting for response…$/u.test(l.trim())))));
+}
+
+export function btwScreen(screen, tracking = false) {
+  // A tall answer can lose its heading mid-stream. hc prepends unrelated scrollback above the cut,
+  // so allow a partial box, but never identify one by a bare cancel hint unless already following it.
+  if (!tracking && !/\/btw |BTW history|Waiting for response…|to follow up/.test(screen)) return null;
+  const box = boxOf(screen, true);
+  if (!sideBox(box) && !(tracking && box && !box.title && /\b(?:to cancel|(?:Cancelled|Error).*to close)\b/.test(box.hints))) return null;
+  const history = box.title === "BTW history";
+  const body = box.sections.flat().join("\n").trim();
+  const editing = history && /(?:^|\n)\s*Follow up:/.test(body) && /\bsend\b/.test(box.hints);
+  const running = !editing && /\bcancel\b/.test(box.hints);
+  return { history, editing, running, question: history ? "" : box.title.slice(5).trim(),
+    preview: history || running ? "" : body };
+}
+
 function parseBoxed(screen) {
   // A boxed harness's dialog as a question with its choices: the rows that end its last section, one of them under the cursor, each
   // label's row followed by its description's, indented two further (OMP's prompt to spend a saved reset, an extension's list). Null
@@ -100,7 +123,7 @@ function parseBoxed(screen) {
   // goes on below or above the window the dialog shows of it, whose choices are numbered by their place in the whole list. Such a
   // list is told apart by its question and length, not by the choices in its window, which change as it scrolls.
   const box = boxOf(screen);
-  if (!box?.hints || box.title === "Ask") return null;
+  if (!box?.hints || box.title === "Ask" || sideBox(box)) return null;
   const rows = box.sections.at(-1);
   for (let y = rows.length - 1; y >= 0; y--) {
     const cursor = CURSOR_ROW.exec(rows[y]);
@@ -140,7 +163,11 @@ export function promptLines(harness, screen) {
 export function looksLikePrompt(screen, harness) {
   // Whether the screen ends like a prompt, even one whose choices can't be read: on a footer of key hints, or, for a harness that draws
   // its prompts in a box, on a box that names its keys (a console waiting for input, a picker a command opened).
-  if (harness?.prompt?.boxed && boxOf(screen)?.keyed) return true;
+  if (harness?.prompt?.boxed) {
+    const box = boxOf(screen);
+    if (sideBox(box)) return false;
+    if (box?.keyed) return true;
+  }
   const lines = screenLines(screen);
   let end = lines.length - 1;
   while (end >= 0 && !lines[end].trim()) end--;

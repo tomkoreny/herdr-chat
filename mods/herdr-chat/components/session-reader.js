@@ -62,6 +62,15 @@ export async function readSkills(t, path) {
   return python(["-c", boot, ...args], t.machine ? { on: t.machine } : undefined);
 }
 
+export async function readBtw(t, id = "") {
+  // Read only on demand, on the agent's machine. No cached log path: OMP may have switched sessions.
+  const boot = readerProgram(await readerCode(t.machine));
+  const args = ["-c", boot, ...readerArgs(t, {}), `--btw=${id}`];
+  const r = await python(args, t.machine ? { on: t.machine } : undefined);
+  if (r?.code !== 0) throw new Error("Could not read OMP’s /btw history.");
+  return JSON.parse(r.stdout);
+}
+
 async function runReaders(machine, list) {
   // Reads several sessions on one machine (null: this one) in one Python run; each one's output, or null.
   const program = batchProgram(await readerCode(machine));

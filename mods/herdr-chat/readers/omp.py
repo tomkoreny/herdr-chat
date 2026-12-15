@@ -32,25 +32,22 @@ def omp_tty(pid):
     except Exception: return None
     return tty if tty.startswith("ttys") else None
 
-def omp_crumb():
-    """The session OMP itself recorded for this terminal: (path, known).
+def omp_crumb(since=None):
+    """The session OMP itself recorded for this terminal, even before its first journal write.
 
     OMP writes ~/.omp/agent/terminal-sessions/<pty> whenever a session starts or
     changes: the folder on the first line, the session file on the second. A
-    file older than the terminal belongs to an earlier owner of that pty.
-    `known` without a path is a session OMP has opened but not written yet."""
+    file older than the terminal belongs to an earlier owner of that pty."""
+    if since is None: since = A.created / 1000 - 10
     for pid in terminal_pids():
         name = omp_tty(pid)
         if not name: continue
         crumb = os.path.join(HOME, ".omp", "agent", "terminal-sessions", name)
         try:
-            if os.path.getmtime(crumb) < A.created / 1000 - 10: return None, False
+            if os.path.getmtime(crumb) < since: return None
             with open(crumb, encoding="utf-8", errors="replace") as f: lines = f.read().split("\n")
-        except OSError: return None, False
-        path = lines[1] if len(lines) > 1 else ""
-        if not path: return None, False
-        return (path if os.path.isfile(path) else None), True
-    return None, False
+        except OSError: return None
+        return lines[1] if len(lines) > 1 else None
 
 def omp_folders(cwd):
     """Where OMP keeps a folder's sessions: named after the folder, relative to home when inside it."""
@@ -61,8 +58,8 @@ def omp_folders(cwd):
     return [os.path.join(HOME, ".omp", "agent", "sessions", n) for n in names]
 
 def find_omp():
-    path, known = omp_crumb()
-    if known: return path
+    path = omp_crumb()
+    if path: return path if os.path.isfile(path) else None
     # No crumb to go by (Windows, an OMP that keeps no session): the newest log of the terminal's folders.
     since = A.created / 1000 - 10
     files = set()
@@ -81,6 +78,73 @@ def find_omp():
         state["need"] = "screen"
         return None
     return newest[1]
+
+def omp_btw_file(path):
+    """Like OMP's store, don't follow links, and preserve title whitespace."""
+    if os.path.islink(path) or not os.path.isfile(path): return None
+    try:
+        with open(path, encoding="utf-8", newline="") as f: return f.read()
+    except (OSError, UnicodeError): return None
+
+def omp_btw_label(record):
+    """btwQuestionText: OMP shows attached images as numbered chips (Herdr's Nerd Font preset)."""
+    images = record.get("images")
+    if not images: return record["question"]
+    def chip(m):
+        n = m[1] or m[2]
+        return "\uf03e #" + n if len(n) <= 16 and int(n) <= len(images) else m[0]
+    return re.sub(r'\[Image #([1-9][0-9]*)(?:,[^\]\n]*)?\](?: attachment://\1)?|<IMG\s+id="([1-9][0-9]*)"[^>]*/>', chip, record["question"])
+
+def omp_btw_turn(turn, since):
+    """Only the text fields go over the wire, never an image or its data."""
+    if not isinstance(turn, dict) or not isinstance(turn.get("question"), str) or not isinstance(turn.get("answer"), str): return None
+    created, status = turn.get("createdAt"), turn.get("status")
+    if type(created) not in (int, float) or not 0 <= created <= 8640000000000000: return None
+    if status not in ("running", "complete", "cancelled", "error", "interrupted"): return None
+    if status == "running" and created < since: status = "interrupted"
+    result = {"question": turn["question"], "answer": turn["answer"], "status": status, "createdAt": created}
+    if isinstance(turn.get("error"), str): result["error"] = turn["error"]
+    return result
+
+def omp_btw(wanted):
+    """History belongs to this terminal alone. Never guess from the cwd or a previously read log."""
+    topics = []
+    result = {"path": "", "topics": topics, "turns": []}
+    if A.app != "omp" or not A.pid: return result
+    # ps reports elapsed time in whole seconds. A previous OMP's unfinished turns are not live.
+    since = max(A.created / 1000, omp_started() or 0) - 1
+    path = omp_crumb(since)
+    if not path or not os.path.isabs(path) or not path.endswith(".jsonl"): return result
+    result["path"] = path
+    root = path[:-len(".jsonl")]
+    folder = os.path.join(root, "btw-history")
+    if os.path.islink(root) or os.path.islink(folder): return result
+    try: names = os.listdir(folder)
+    except OSError: return result
+    titles = {n for n in names if n.endswith(".title")}
+    since_ms = since * 1000
+    selected = None
+    for name in names:
+        match = re.fullmatch(r"entry-([a-zA-Z0-9][a-zA-Z0-9_-]{0,127})\.json", name)
+        if not match: continue
+        topic = match[1]
+        record = loads(omp_btw_file(os.path.join(folder, name)) or "")
+        if not isinstance(record, dict) or record.get("id") != topic: continue
+        follow = record.get("followUps", [])
+        if not isinstance(follow, list) or not isinstance(record.get("images", []), list): continue
+        thread = [omp_btw_turn(record, since_ms)]
+        thread.extend(omp_btw_turn(t, since_ms) for t in follow)
+        if None in thread: continue
+        sidecar = "entry-" + topic + ".title"
+        title = omp_btw_file(os.path.join(folder, sidecar)) if sidecar in titles else None
+        topics.append({"id": topic, "title": title if title is not None else omp_btw_label(record),
+                       "question": record["question"], "status": thread[-1]["status"],
+                       "createdAt": record["createdAt"], "count": len(thread)})
+        key = (-record["createdAt"], topic)
+        if topic == wanted or (not wanted and (selected is None or key < selected)):
+            selected, result["turns"] = key, thread
+    topics.sort(key=lambda t: (-t["createdAt"], t["id"]))
+    return result
 
 def omp_entry(o):
     m = o.get("message") or {}

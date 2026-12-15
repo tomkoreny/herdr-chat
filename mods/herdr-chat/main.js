@@ -172,7 +172,7 @@ export default class HerdrChat extends View {
     const switched = this.reader.needsFirstRead;
     this.reader.needsFirstRead = false;
     if (!t) return;
-    if (switched) { this.reader.read(cx); this.card.read(cx, t); }
+    if (switched) { this.reader.read(cx); this.card.read(cx, t, true); }
   }
 
   switchSession(t, key, cx) {

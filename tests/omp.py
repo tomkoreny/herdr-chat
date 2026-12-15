@@ -248,12 +248,51 @@ try:
     with open(said_tty) as f: tty = f.read()
     crumbs = os.path.join(home, ".omp", "agent", "terminal-sessions")
     os.makedirs(crumbs)
-    with open(os.path.join(crumbs, "pts-" + tty[len("/dev/pts/"):] if tty.startswith("/dev/pts/") else os.path.basename(tty)), "w") as f:
+    crumb = os.path.join(crumbs, "pts-" + tty[len("/dev/pts/"):] if tty.startswith("/dev/pts/") else os.path.basename(tty))
+    with open(crumb, "w") as f:
         f.write(work + "\n" + log + "\n")
     args = [sys.executable, "-I", str(reader), "--app", "omp", "--label", "omp", "--cwd", elsewhere,
             "--pid", str(pid), "--created", str(int(time.time() * 1000))]
     out = tagged(subprocess.run(args, capture_output=True, text=True, env={**os.environ, "HOME": home}).stdout)
     check("a terminal started in another folder shows the session OMP named for its terminal", next(f[0] for tag, f in out if tag == "PATH"), log)
+
+    def btw(topic="", command=args):
+        r = subprocess.run([*command, "--btw=" + topic], capture_output=True, text=True, check=True, env={**os.environ, "HOME": home})
+        return json.loads(r.stdout)
+    check("a new session has no side questions", btw(), {"path": log, "topics": [], "turns": []})
+    history = os.path.join(folder, "btw-history")
+    os.makedirs(history)
+    now = int(time.time() * 1000)
+    def turn(q, a, stamp, status="complete", **extra):
+        return dict(question=q, answer=a, createdAt=stamp, status=status, **extra)
+    def topic(name, first, *follow):
+        with open(os.path.join(history, "entry-" + name + ".json"), "w") as f:
+            json.dump(dict(first, id=name, leafId=None, updatedAt=first["createdAt"],
+                           followUps=[dict(t, updatedAt=t["createdAt"]) for t in follow]), f)
+    image = {"type": "image", "mimeType": "image/png", "data": "DO NOT SEND"}
+    original = turn("What changed?", "A" * 13000, now - 60000)
+    follow = turn("Details?", "Partial\nanswer", now + 1, "error", error="Stopped")
+    topic("old", dict(original, images=[image]), dict(follow, images=[image]))
+    with open(os.path.join(history, "entry-old.title"), "w") as f: f.write("Status | today\n")
+    recent = turn('See <IMG id="1" path="a"/>', "So far", now, "running")
+    topic("new", dict(recent, images=[image]))
+    with open(os.path.join(history, "entry-broken.json"), "w") as f: f.write('{"id":')
+    with open(os.path.join(history, "entry-wrong.json"), "w") as f: json.dump(dict(recent, id="new"), f)
+    topics = [{"id": "new", "title": "See \uf03e #1", "question": recent["question"], "status": "running", "createdAt": now, "count": 1},
+              {"id": "old", "title": "Status | today\n", "question": "What changed?", "status": "error", "createdAt": now - 60000, "count": 2}]
+    check("BTW sorts by creation, not the latest follow-up, and sends only the newest thread without images",
+          btw(), {"path": log, "topics": topics, "turns": [recent]})
+    check("a selected older topic keeps its full text and its follow-up error without image data", btw("old")["turns"], [original, follow])
+    check("a vanished topic never substitutes the newest answer", btw("gone")["turns"], [])
+    topic("lost", turn("Stopped?", "Half", now - 60000, "running"))
+    lost = btw("lost")
+    check("a running turn from before the terminal started is interrupted in both views",
+          (lost["turns"][0]["status"], lost["topics"][1]["status"]), ("interrupted", "interrupted"))
+    os.utime(crumb, (1, 1))
+    check("a terminal's previous owner cannot supply its BTW history", btw(), {"path": "", "topics": [], "turns": []})
+    os.unlink(crumb)
+    check("without a terminal crumb even a known journal in the right folder is not used for BTW",
+          btw(command=args + ["--cwd", work, "--known", log]), {"path": "", "topics": [], "turns": []})
 finally:
     os.kill(pid, signal.SIGKILL)
     os.waitpid(pid, 0)

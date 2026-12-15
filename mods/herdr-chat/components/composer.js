@@ -443,6 +443,11 @@ export class Composer {
     const owner = this.host.key;
     storeDraft(owner, this.draft());
     cx.notify();
+    if (typed === "/btw" && t.harness.id === "omp" && !attached.length) {
+      this.host.sending = false;
+      this.host.card.history(cx, t);
+      return;
+    }
     cx.spawn(async cx => {
       try {
         // A message typed into a list of choices would pick the row under its cursor: it isn't sent.
@@ -463,6 +468,9 @@ export class Composer {
           const p = await inputBox("paste", t, path);
           if (!p.ok) throw new Error(`Couldn't paste the image into ${t.label}: ${p.error}`);
         }
+        // hc send waits for the main turn to change. Side questions don't start one, so watch for them right away.
+        const side = t.harness.id === "omp" && /^(?:\/btw|\?)\s/.test(typed);
+        if (side) this.host.card.lookAgain(cx, t, true);
         const r = plan.text ? await sendMessage(t, plan.text, t.status === "blocked") : await pressKeys(t, ["enter"]);
         if (r.code !== 0) throw new Error(r.stderr || "Send failed");
         if (t.harness.skills?.enterTwice && skillToken(typed, [t.harness.skills.invoke[0]])) { await cx.sleep(400); await pressKeys(t, ["enter"]); }
@@ -470,7 +478,7 @@ export class Composer {
         if (owner !== this.host.key) return;
         this.mirror = { session: sessionOf(t), sig: "\u0000", attachments: [], paths: [], pasted: "", textBox: "", box: "", foreign: false };
         this.host.list.follow();
-        if (typed.startsWith("/")) this.host.card.lookAgain(cx, t, true);
+        if (typed.startsWith("/") || side) this.host.card.lookAgain(cx, t, true);
       } catch (e) {
         const here = this.host.key === owner;
         const current = here ? this.draft() : savedDraft(owner) ?? { text: "", attachments: [] };

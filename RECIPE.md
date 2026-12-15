@@ -151,6 +151,11 @@ Colours come from the active theme; icons are the mod's own SVGs in the theme's 
   group answered with an option leaves its Other as it is.
   A message sent from the reply box while a form waits is sent in place of an answer (Esc first,
   so it isn't typed into the form). On Windows the card shows the screen's last lines instead.
+- **OMP side questions:** send `/btw <question>` or `? <question>` for a collapsible answer above
+  Reply. Cancel stops the side question; Copy copies the answer. Open History or submit `/btw`
+  alone to browse this session's topics. Pick one and use **Follow up** to continue it without
+  putting the question in the main conversation. The main draft stays in Reply. While OMP has
+  its history open in the terminal, close the panel before sending that draft.
 - **OMP's other prompts:** OMP draws them in a box, and the card reads the box off the screen
   (`prompt.boxed`). While OMP says it waits on a choice (a tool approval, a confirmation, a plan's
   review, an extension's list such as its prompt to spend a saved rate-limit reset), the card lists
