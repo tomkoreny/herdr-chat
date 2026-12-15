@@ -18,7 +18,7 @@ import { COLUMN, programIcon, paneButtons, statusBadge, viewToggle, clock } from
 import { todoView, agentsView } from "./model/hud.js";
 import { liveView } from "./model/live.js";
 import { liveTail, liveJobs } from "./ui/live.js";
-import { diagramFor, renderQueuedDiagrams, hasQueuedDiagrams, splitDiagrams } from "./diagrams.js";
+import { diagramFor, renderQueuedDiagrams, hasQueuedDiagrams } from "./diagrams.js";
 import { canMirror } from "./harnesses/index.js";
 import { isHeader, terminalHeader } from "./header.js";
 import { designPx, zoomProbe } from "./measure.js";
@@ -324,12 +324,9 @@ export default class HerdrChat extends View {
     if (!shown.retracted && this.retracted?.key === this.key) this.retracted = null;
     const rows = withCopyRows(shown.rows, working).flatMap(m => {
       if (m.kind === "tools") return [m, ...viewedPictures(m)];
-      const parts = m.kind === "message" && m.role !== "user" && m.text?.includes("```mermaid") ? splitDiagrams(m.text) : null;
-      const pieces = parts ? parts.map(p => p.kind === "diagram" ? { kind: "diagram", text: p.text } : { ...m, text: p.text }) : [m];
+      const parts = m.kind === "message" && m.role !== "user" && m.text?.includes("```") ? splitCode(m.text) : null;
+      const pieces = parts ? parts.map(p => p.kind === "text" ? { ...m, text: p.text } : p) : [m];
       return pieces.flatMap(r => {
-        const code = r.kind === "message" && r.role !== "user" && r.text?.includes("```") ? splitCode(r.text) : null;
-        return code ? code.map(c => c.kind === "code" ? c : { ...r, text: c.text }) : [r];
-      }).flatMap(r => {
         // A picture the reply shows, as a row of its own. Its `owner` is the reply up to the picture: written once, it stays the same as the
         // reply goes on, and a later reply showing the same file gets a fresh copy of it.
         const pics = r.kind === "message" && r.role !== "user" && /<img\b|!\[/i.test(r.text ?? "") ? splitPictures(r.text) : null;
@@ -358,13 +355,13 @@ export default class HerdrChat extends View {
     const { body, measure } = this.list.render(cx, {
       rows, empty, t, inner, zoom: this.zoom, beforeScroll: () => this.noticeVisit(),
       selected: this.nav.selected,
-      heightKey: m => `${m.key}${this.reader.session.open[m.key] ? ":open" : ""}${m.kind === "diagram" ? `:${diagramFor(m.text, t).state}` : ""}${m.kind === "picture" ? `:${pictureFor(m.src, active?.cwd, active?.machine, m.owner).state}` : ""}${m.images?.length ? `:${this.composer.sent.size}` : ""}`,
-      waitsFor: m => (m.kind === "diagram" && diagramFor(m.text, t).state === "queued") || (m.kind === "picture" && pictureFor(m.src, active?.cwd, active?.machine, m.owner).state === "fetching"),
+      heightKey: m => `${m.key}${this.reader.session.open[m.key] ? ":open" : ""}${m.kind === "diagram" ? `:${diagramFor(m, t).state}` : ""}${m.kind === "picture" ? `:${pictureFor(m.src, active?.cwd, active?.machine, m.owner).state}` : ""}${m.images?.length ? `:${this.composer.sent.size}` : ""}`,
+      waitsFor: m => (m.kind === "diagram" && diagramFor(m, t).state === "queued") || (m.kind === "picture" && pictureFor(m.src, active?.cwd, active?.machine, m.owner).state === "fetching"),
       row: m => row(m, { t, open: this.reader.session.open, width: this.width, sent: this.composer.sent, machine: active?.machine, cwd: active?.cwd, copied: this.copied }),
       onItemClick: (key, cx) => {
         const row = rows.find(r => r.key === key);
         if (!row || chatKey(active) !== this.key) return;
-        if (row.kind === "code" || row.kind === "copy") { this.copy(row, cx); return; }
+        if (row.kind === "code" || row.kind === "diagram" || row.kind === "copy") { this.copy(row, cx); return; }
         if (row.kind === "picture" || row.images?.length) { this.openImages(row, active, cx); return; }
         const opens = row.kind === "tools" || (row.kind === "step" && (this.reader.session.open[key] || stepText(row.call, false).more));
         if (opens) {

@@ -108,11 +108,12 @@ function callDigest(c) {
   return `${base}.${o.length}.${hash(o.slice(-64))}`;
 }
 
-function digest(m) {
+export function digest(m) {
   // A row's content digest, computed once per row object.
   let d = DIGESTS.get(m);
   if (d === undefined) {
-    d = m.text != null ? hash(sample(m.text) + (m.images ?? []).join("|"))
+    d = m.kind === "diagram" ? `${m.lang}-${hash(m.text)}`
+      : m.text != null ? hash(sample(m.text) + (m.images ?? []).join("|"))
       : m.src != null ? hash(`${m.src}\n${m.owner ?? ""}`)
       : hash((m.calls ?? []).map(callDigest).join("|"));
     DIGESTS.set(m, d);
@@ -137,13 +138,17 @@ export function keyRows(rows) {
 }
 
 export function splitCode(text) {
-  // An assistant message split around its fenced code blocks: text, a code row, text, … (null when it has none).
-  const parts = text.split(/```([^\n`]*)\n([\s\S]*?)```/g);
+  // Split once, so an example inside a longer code fence never becomes a live diagram.
+  const parts = text.split(/^ {0,3}(`{3,})([^`\n]*)\n([\s\S]*?)^ {0,3}\1`*[ \t]*\r?$/gm);
   if (parts.length === 1) return null;
   const out = [];
-  for (let i = 0; i < parts.length; i += 3) {
+  for (let i = 0; i < parts.length; i += 4) {
     if (parts[i]?.trim()) out.push({ kind: "text", text: parts[i].trim() });
-    if (i + 2 < parts.length) out.push({ kind: "code", lang: parts[i + 1]?.trim() || "", text: parts[i + 2].replace(/\n$/, "") });
+    if (i + 3 >= parts.length) break;
+    const lang = parts[i + 2].trim(), source = parts[i + 3].replace(/\r?\n$/, "");
+    const diagram = /^(mermaid|svg)(?:\s|$)/i.exec(lang);
+    out.push(diagram ? { kind: "diagram", lang: diagram[1].toLowerCase(), text: source }
+      : { kind: "code", lang, text: source });
   }
   return out;
 }

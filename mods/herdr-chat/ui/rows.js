@@ -95,16 +95,17 @@ function messageRow(m, { t, sent, machine }) {
     .when(Boolean(body), el => el.child(body));
 }
 
-function diagramRow(m, { t, width }) {
-  // A ```mermaid block from a reply, as its own row: the picture alone, in the reply's column.
-  const d = diagramFor(m.text, t);
+function diagramRow(m, { t, width, copied }) {
+  const d = diagramFor(m, t);
   if (d.state === "queued") return div().w_full().h(24).flex().items_center().text_size(12.5).text_color(t.dim).child("Drawing diagram…");
   if (d.state === "failed") return v_flex().w_full().gap(6)
-    .child(markdown(`diagram-src-${m.key}`, "```mermaid\n" + m.text + "\n```", t))
+    .child(codeBox(`diagram-src-${m.key}`, m.lang, m.text, t, copied === m.key))
     .child(div().text_size(12).text_color(t.dim).child(`Couldn't draw this diagram: ${d.error}`));
   const room = Math.min(COLUMN, Math.max(280, Math.floor(width) - 50));
-  const w = Math.min(d.width, room), h = Math.round(d.height * w / d.width);
-  return div().w_full().child(image(d.rel).w(w).h(h));
+  const w = Math.min(d.width, room), h = Math.max(1, Math.round(d.height * w / d.width));
+  return div().id(`diagram-${m.key}`).relative().w_full().cursor_pointer().tooltip("Copy diagram source")
+    .child(image(d.rel).w(w).h(h))
+    .when(copied === m.key, el => el.child(div().absolute().top(0).right(0).p(4).rounded(6).bg(t.surface).child(icon("check", 14, t.foreground))));
 }
 
 function pictureRow(m, { t, width, machine, cwd }) {

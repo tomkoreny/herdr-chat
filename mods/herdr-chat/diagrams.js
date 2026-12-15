@@ -12,7 +12,8 @@ import mindmap from "./vendor/pele/diagrams/mindmap.js";
 import timeline from "./vendor/pele/diagrams/timeline.js";
 import gitGraph from "./vendor/pele/diagrams/gitGraph.js";
 import { hash } from "./model/hash.js";
-import { onWindows } from "./platform.js";
+import { digest } from "./model/transcript.js";
+import { modFile, onWindows, python } from "./platform.js";
 
 register(flowchart, sequence, state, klass, er, gantt, pie, mindmap, timeline, gitGraph);
 
@@ -24,11 +25,17 @@ const queue = [];
 const SANS = "Geist, 'Noto Sans', 'Liberation Sans', 'DejaVu Sans', 'Segoe UI', Arial, Helvetica, sans-serif";
 const MONO = "'JetBrains Mono', 'Noto Sans Mono', 'Liberation Mono', 'DejaVu Sans Mono', Consolas, Menlo, monospace";
 
-function colorsOf(t) {
-  // Pele's variables, as the theme fills them: its colors, and the font families.
+function colorsOf(t, lang) {
   const c = v => String(v ?? "").slice(0, 7);
-  return { bg: c(t.background), fg: c(t.foreground), muted: c(t.muted), line: c(t.muted), surface: c(t.surface),
+  const colors = { bg: c(t.background), fg: c(t.foreground), muted: c(t.muted), line: c(t.muted), surface: c(t.surface),
     "surface-alt": c(t.raised), border: c(t.border), accent: c(t.accent), font: SANS, "font-mono": MONO };
+  if (lang === "svg") {
+    colors.success = c(t.ansi2);
+    colors.warning = c(t.ansi3);
+    colors.error = c(t.ansi1);
+    [4, 2, 3, 5, 6, 1].forEach((n, i) => { colors[`c${i + 1}`] = c(t[`ansi${n}`]); });
+  }
+  return colors;
 }
 
 export function bake(svg, colors) {
@@ -43,13 +50,21 @@ export function bake(svg, colors) {
     .replace(/font-family:var\(--pele-font,([^)]*)\)/g, (_all, fallback) => `font-family:${colors.font || fallback}`);
 }
 
-export function diagramFor(source, t) {
-  // The diagram for `source` in this theme: queued for drawing the first time it's asked for.
-  const colors = colorsOf(t);
-  const key = hash(`${source}\u0000${JSON.stringify(colors)}`);
+// The list asks for the same diagram several times per frame, even when it is off screen.
+const palettes = new WeakMap();
+
+export function diagramFor(row, t) {
+  let palette = palettes.get(t);
+  if (!palette) { palette = {}; palettes.set(t, palette); }
+  const { lang } = row;
+  if (!palette[lang]) {
+    const colors = colorsOf(t, lang);
+    palette[lang] = { colors, key: hash(JSON.stringify(colors)) };
+  }
+  const key = `${digest(row)}-${palette[lang].key}`;
   let e = entries.get(key);
   if (!e) {
-    e = { key, source, colors, state: "queued" };
+    e = { key, source: row.text, lang, colors: palette[lang].colors, state: "queued" };
     entries.set(key, e);
     queue.push(e);
     while (entries.size > KEPT) entries.delete(entries.keys().next().value);
@@ -59,34 +74,40 @@ export function diagramFor(source, t) {
 
 export function hasQueuedDiagrams() { return queue.length > 0; }
 
-export async function renderQueuedDiagrams(budgetMs = 40) {
-  // Draws queued diagrams with Pele, as many as fit in `budgetMs` (at least one).
-  const start = Date.now(), done = [];
-  while (queue.length && (done.length === 0 || Date.now() - start < budgetMs)) {
-    const e = queue.shift();
-    try { done.push([e, render(e.source, { fontFamily: "Geist" })]); }
-    catch (err) { Object.assign(e, { state: "failed", error: String(err?.message ?? err).split("\n")[0] }); done.push([e, null]); }
-  }
-  if (!done.length) return 0;
-  const dir = onWindows() ? `${appHome()}\\cache\\herdr-chat\\diagrams` : `${appHome()}/${DIR}`;
-  await fs.mkdir(dir, { recursive: true }).catch(() => {});
-  await Promise.all(done.filter(([, r]) => r).map(async ([e, r]) => {
-    try {
-      await fs.writeFile(onWindows() ? `${dir}\\${e.key}.svg` : `${dir}/${e.key}.svg`, bake(r.svg, e.colors));
-      Object.assign(e, { state: "ready", rel: `${DIR}/${e.key}.svg`, width: r.width, height: r.height });
-    } catch (err) { Object.assign(e, { state: "failed", error: String(err?.message ?? err).split("\n")[0] }); }
-  }));
-  return done.length;
+async function prepareSvg(e, path) {
+  // Herdr has no DOM parser or stdin for exec. Keep untrusted XML out of argv and out of image().
+  if (e.source.length > 256 * 1024) throw new Error("SVG source is too large");
+  const input = `${path}.${Math.random().toString(36).slice(2)}.txt`;
+  try {
+    await fs.writeFile(input, e.source);
+    const r = await python([modFile("prepare-svg.py"), input, JSON.stringify(e.colors)], { timeout: 5000 });
+    if (r?.code !== 0) throw new Error(r?.stderr?.trim() || "couldn't prepare SVG");
+    return JSON.parse(r.stdout);
+  } finally { await fs.unlink(input).catch(() => {}); }
 }
 
-export function splitDiagrams(text) {
-  // An assistant message split around its ```mermaid blocks: text, a diagram row, text, …
-  const parts = text.split(/```mermaid[^\n]*\n([\s\S]*?)```/g);
-  if (parts.length === 1) return null;
-  const out = [];
-  parts.forEach((p, i) => {
-    if (i % 2) out.push({ kind: "diagram", text: p.trim() });
-    else if (p.trim()) out.push({ kind: "text", text: p.trim() });
-  });
-  return out;
+async function draw(e, dir) {
+  const path = `${dir}${onWindows() ? "\\" : "/"}${e.key}.svg`;
+  try {
+    const raw = e.lang === "svg";
+    const r = raw ? await prepareSvg(e, path) : render(e.source, { fontFamily: "Geist" });
+    await fs.writeFile(path, raw ? r.svg : bake(r.svg, e.colors));
+    Object.assign(e, { state: "ready", rel: `${DIR}/${e.key}.svg`, width: r.width, height: r.height });
+  } catch (err) { Object.assign(e, { state: "failed", error: String(err?.message ?? err).split("\n")[0] }); }
+}
+
+export async function renderQueuedDiagrams(budgetMs = 40) {
+  if (!queue.length) return 0;
+  const dir = onWindows() ? `${appHome()}\\cache\\herdr-chat\\diagrams` : `${appHome()}/${DIR}`;
+  await fs.mkdir(dir, { recursive: true }).catch(() => {});
+  // Bound both the time drawing Mermaid on the UI thread and the number of local SVG helpers.
+  const start = Date.now(), jobs = [];
+  let helpers = 0;
+  while (queue.length && helpers < 3 && (!jobs.length || Date.now() - start < budgetMs)) {
+    const e = queue.shift();
+    if (e.lang === "svg") helpers++;
+    jobs.push(draw(e, dir));
+  }
+  await Promise.all(jobs);
+  return jobs.length;
 }

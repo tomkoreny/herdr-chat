@@ -45,7 +45,8 @@ status bar) with the chat and the terminal sharing the work area.
     above the text as 120 px thumbnails; the agent's replies below as markdown, with code blocks;
   - tools and thinking folded into one grey line per run ("› Ran 3 commands, read 2 files"),
     opening to each step with its output;
-  - mermaid blocks drawn as diagrams in the reply;
+  - Mermaid and static SVG blocks drawn in the reply, with the chat's colours. Click a diagram
+    to copy its source. SVGs with scripts, embedded images or external references stay as code;
   - pictures a reply shows (OMP's `<img src>`, markdown's `![alt](src)`) drawn in it, copied from
     the agent's machine: a path is read from the session's folder, and only a regular PNG, JPEG,
     GIF or WebP file of at most 20 MB is copied, checked there first (three at a time). A `width`
@@ -241,7 +242,7 @@ commands):
 | `terminal.js`, `platform.js` | the target agent and its screen; Windows and Unix differences |
 | `images.js`, `prepare-image.sh` / `.ps1` | image previews: where they go, shrinking, the clipboard; pictures an agent shows in its replies and ask forms, copied into `cache/herdr-chat/pictures/` |
 | `input-box.py`, `send.ps1` | the agent's own input box, and keys typed as a terminal sends them, through `hc attach` (Linux and macOS); sending on Windows |
-| `diagrams.js`, `vendor/pele/` | mermaid through [Pele](https://github.com/obsidianmd/pele), pinned in `package.json` and copied into `vendor/` |
+| `diagrams.js`, `prepare-svg.py`, `vendor/pele/` | static SVG and Mermaid through [Pele](https://github.com/obsidianmd/pele), pinned in `package.json` and copied into `vendor/` |
 | `icons/` | the mod's SVG icons |
 
 **OMP extension** `omp/herdr-chat-live.ts`, outside the mod: run by OMP itself, it keeps what the
