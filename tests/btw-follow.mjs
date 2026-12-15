@@ -14,6 +14,12 @@ const menu = "❯ /btw\n  btw         Ask a side question, or browse this 
 assert.equal(historyCommand(menu, suggestion), "submit");
 assert.equal(historyCommand("❯ Draft/btw text\n idle · model", "❯ Draft text"), "undo");
 assert.equal(historyCommand("❯ Draft/btw changed\n idle · model", "❯ Draft text"), null);
+const nearEdge = "❯ " + "x".repeat(116); // Two cells left in a 120-column terminal.
+assert.equal(historyCommand(`${nearEdge}/b\n  tw\n idle · model`, nearEdge), "undo");
+assert.equal(historyCommand(`${nearEdge}/b\n  tz\n idle · model`, nearEdge), null);
+const wordBreak = "❯ " + "x".repeat(108) + " and";
+assert.equal(historyCommand(`${wordBreak}\n  yes/btw\n idle · model`, `${wordBreak} yes`), "undo");
+assert.equal(historyCommand(`${wordBreak}\n  new/btw\n idle · model`, `${wordBreak} yes`), null);
 assert.equal(historyCommand("❯ /btw\n unrelated prompt", suggestion), null);
 for (const name of ["omp19-approval", "omp19-confirm", "omp19-console", "omp-q2"]) {
   const screen = readFileSync(new URL(`fixtures/prompts/${name}.txt`, import.meta.url), "utf8");

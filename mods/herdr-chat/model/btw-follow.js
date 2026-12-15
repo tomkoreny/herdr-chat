@@ -42,8 +42,17 @@ export function historyCommand(screen, before) {
   const lines = screen.split(/\r?\n/);
   const at = lines.findLastIndex(l => l.startsWith("❯ "));
   if (at < 0) return null;
-  const line = lines[at];
-  if (line === "❯ /btw" && /^\S+\s+(?:\S+\s+)?btw\s+/.test(lines[at + 1] ?? "")) return "submit";
+  let line = lines[at];
+  const next = lines[at + 1] ?? "";
+  if (line === "❯ /btw" && /^\S+\s+(?:\S+\s+)?btw\s+/.test(next)) return "submit";
+  // A single-row draft can wrap when /btw is inserted. OMP indents the
+  // continuation by two cells; hc trims spaces at the end of the first row.
+  if (next.startsWith("  ") && /^ .+ · /.test(lines[at + 2] ?? "")) {
+    const tail = next.slice(2);
+    const gap = before.length + 4 - line.length - tail.length;
+    if (gap < 0) return null;
+    line += " ".repeat(gap) + tail;
+  }
   for (let i = line.indexOf("/btw"); i >= 0; i = line.indexOf("/btw", i + 1)) {
     if (line.slice(0, i) + line.slice(i + 4) === before) return "undo";
   }
